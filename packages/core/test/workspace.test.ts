@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Workspaces } from "../src/workspace.ts";
+import { runGit, Workspaces } from "../src/workspace.ts";
 
 let dir: string;
 let project: string;
@@ -61,5 +61,170 @@ describe("Workspaces", () => {
     const scratch = await spaces.create("task-0006-ffff", undefined);
     expect(scratch.kind).toBe("scratch");
     expect(existsSync(scratch.cwd)).toBe(true);
+  });
+});
+
+describe("clean task publish", () => {
+  const taskId = "task-publish";
+  const options = { taskId, taskTitle: "Fix the bug", remote: "origin", branch: "task" };
+  let remote: string;
+  let spaces: Workspaces;
+
+  beforeEach(() => {
+    remote = join(dir, "remote.git");
+    git("init", "--bare", "-q", "-b", "main", remote);
+    git("remote", "add", "origin", remote);
+    spaces = new Workspaces(home);
+  });
+
+  function at(cwd: string, ...args: string[]): string {
+    return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  }
+
+  function remoteFiles(): string[] {
+    return at(remote, "ls-tree", "-r", "--name-only", "task").split("\n");
+  }
+
+  function expectEmptyRemote() {
+    expect(at(remote, "for-each-ref", "refs/heads")).toBe("");
+  }
+
+  it("publishes the task's increment without staged, working, untracked or ignored owner files", {
+    timeout: 20_000,
+  }, async () => {
+    writeFileSync(join(project, "a.txt"), "owner edit\n");
+    writeFileSync(join(project, "staged"), "staged\n");
+    git("add", "staged");
+    writeFileSync(join(project, "untracked"), "untracked\n");
+    writeFileSync(join(project, ".env"), "local setting\n");
+    const before = git("status", "--porcelain");
+    const ws = await spaces.create(taskId, project);
+    expect(read(join(ws.cwd, ".env"))).toBe("local setting\n");
+    writeFileSync(join(ws.cwd, "task.txt"), "task file\n");
+    at(ws.cwd, "add", "-A");
+    at(ws.cwd, "add", "-f", ".env");
+    at(ws.cwd, "commit", "-qm", "agent");
+    const copyTip = at(ws.cwd, "rev-parse", "HEAD");
+    // A normal named-remote push would mirror local refs or follow annotated tags.
+    git("config", "remote.origin.mirror", "true");
+    git("config", "push.followTags", "true");
+    git("tag", "-am", "owner tag", "owner-tag");
+    expect(await spaces.publish(ws, options)).toMatchObject({
+      kind: "pushed",
+      files: ["task.txt"],
+    });
+    expect(remoteFiles()).toEqual([".gitignore", "a.txt", "b.txt", "task.txt"]);
+    expect(at(remote, "show", "task:a.txt")).toBe("a1");
+    expect(at(remote, "rev-list", "task").split("\n")).toEqual([
+      ws.published?.commit,
+      ws.startHead,
+    ]);
+    expect(at(remote, "show", "-s", "--format=%an <%ae>", "task")).toBe("Owner <o@example.com>");
+    expect(at(remote, "for-each-ref", "--format=%(refname)")).toBe("refs/heads/task");
+    expect(at(ws.cwd, "rev-parse", "HEAD")).toBe(copyTip);
+    expect(git("status", "--porcelain")).toBe(before);
+  });
+
+  it("holds when the only edits are force-added ignored files", async () => {
+    writeFileSync(join(project, ".env"), "local setting\n");
+    const ws = await spaces.create(taskId, project);
+    at(ws.cwd, "add", "-f", ".env");
+    at(ws.cwd, "commit", "-qm", "agent");
+    expect(await spaces.publish(ws, options)).toEqual({
+      kind: "held",
+      reason: "nothing-to-publish",
+    });
+    expectEmptyRemote();
+  });
+
+  it.each([
+    { timing: "at start", reason: "owner-wip-at-start" },
+    { timing: "after start", reason: "owner-working-change" },
+    { timing: "committed", reason: "owner-committed-change" },
+  ])("holds an overlapping owner edit $timing", async ({ timing, reason }) => {
+    const edit = () => writeFileSync(join(project, "a.txt"), "owner edit\n");
+    if (timing === "at start") edit();
+    const ws = await spaces.create(taskId, project);
+    if (timing !== "at start") edit();
+    if (timing === "committed") git("commit", "-qam", "owner");
+    writeFileSync(join(ws.cwd, "a.txt"), "task edit\n");
+    expect(await spaces.publish(ws, options)).toEqual({ kind: "held", reason, paths: ["a.txt"] });
+    expectEmptyRemote();
+  });
+
+  it("holds an overlapping staged edit even when the working file matches HEAD", async () => {
+    const ws = await spaces.create(taskId, project);
+    writeFileSync(join(project, "a.txt"), "staged owner change\n");
+    git("add", "a.txt");
+    writeFileSync(join(project, "a.txt"), "a1\n");
+    writeFileSync(join(ws.cwd, "a.txt"), "task version\n");
+    expect(await spaces.publish(ws, options)).toEqual({
+      kind: "held",
+      reason: "owner-working-change",
+      paths: ["a.txt"],
+    });
+    expectEmptyRemote();
+  });
+
+  it("holds a branch created after the remote check", { timeout: 20_000 }, async () => {
+    spaces = new Workspaces(home, async (args, runOptions) => {
+      if (args[0] === "push") at(remote, "fetch", "-q", "--", project, "HEAD:refs/heads/task");
+      return runGit(args, runOptions);
+    });
+    const ws = await spaces.create(taskId, project);
+    writeFileSync(join(ws.cwd, "task.txt"), "task version\n");
+    expect(await spaces.publish(ws, options)).toEqual({ kind: "held", reason: "branch-exists" });
+    expect(at(remote, "rev-parse", "task")).toBe(ws.startHead);
+  });
+
+  it.each(["before", "after"])("excludes owner changes copied in %s the turn", async (when) => {
+    const ws = await spaces.create(taskId, project);
+    writeFileSync(join(project, "owner.txt"), "owner only\n");
+    writeFileSync(join(ws.cwd, "task.txt"), "task only\n");
+    if (when === "before") await spaces.beforeTurn(ws, taskId);
+    else await spaces.afterTurn(ws, taskId);
+    expect(read(join(ws.cwd, "owner.txt"))).toBe("owner only\n");
+    expect(await spaces.publish(ws, options)).toMatchObject({
+      kind: "pushed",
+      files: ["task.txt"],
+    });
+    expect(remoteFiles()).not.toContain("owner.txt");
+  });
+
+  it("publishes a deletion and fast-forwards a repeat publish", { timeout: 20_000 }, async () => {
+    const ws = await spaces.create(taskId, project);
+    at(ws.cwd, "rm", "b.txt");
+    expect(await spaces.publish(ws, options)).toMatchObject({ kind: "pushed", files: ["b.txt"] });
+    const first = at(remote, "rev-parse", "task");
+    expect(remoteFiles()).not.toContain("b.txt");
+    writeFileSync(join(ws.cwd, "c.txt"), "second edit\n");
+    expect(await spaces.publish(ws, options)).toMatchObject({ kind: "pushed", files: ["c.txt"] });
+    expect(at(remote, "rev-parse", "task^")).toBe(first);
+    expect(remoteFiles()).toEqual([".gitignore", "a.txt", "c.txt"]);
+  });
+
+  it("holds the owner's active branch and main", async () => {
+    git("switch", "-qc", "owner");
+    const ws = await spaces.create(taskId, project);
+    writeFileSync(join(ws.cwd, "task.txt"), "task edit\n");
+    for (const branch of ["owner", "main"]) {
+      expect(await spaces.publish(ws, { ...options, branch })).toEqual({
+        kind: "held",
+        reason: "owner-branch",
+      });
+    }
+    expectEmptyRemote();
+  });
+
+  it("holds a gitlink", async () => {
+    const ws = await spaces.create(taskId, project);
+    const nested = join(ws.cwd, "nested");
+    at(ws.cwd, "clone", "-q", "--", project, nested);
+    expect(await spaces.publish(ws, options)).toEqual({
+      kind: "held",
+      reason: "non-regular-file",
+      paths: ["nested"],
+    });
+    expectEmptyRemote();
   });
 });

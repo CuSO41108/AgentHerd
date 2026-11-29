@@ -1,6 +1,12 @@
 import type { ToolCallInfo } from "@agentherd/protocol";
 import { describe, expect, it } from "vitest";
-import { appOutbound, outboundCheck, pushPlans, stepsSaidIn } from "../src/outbound.ts";
+import {
+  appOutbound,
+  outboundCheck,
+  pushPlans,
+  stepsSaidIn,
+  taskPushPlan,
+} from "../src/outbound.ts";
 
 const run = (command: string): ToolCallInfo => ({
   kind: "execute",
@@ -129,11 +135,17 @@ describe("pushPlans (ADR 0064)", () => {
 
   it("reads where a push goes", () => {
     expect(one("git push")).toEqual({ dir: "/p/app", branches: [], current: true });
-    expect(one("git push -u origin HEAD")).toEqual({ dir: "/p/app", branches: [], current: true });
+    expect(one("git push -u origin HEAD")).toMatchObject({
+      dir: "/p/app",
+      branches: [],
+      current: true,
+    });
     expect(one("git push origin fix/login")).toEqual({
       dir: "/p/app",
       branches: ["fix/login"],
       current: false,
+      remote: "origin",
+      source: "fix/login",
     });
     expect(one("git push --force-with-lease origin HEAD:refs/heads/fix/login")?.branches).toEqual([
       "fix/login",
@@ -143,6 +155,7 @@ describe("pushPlans (ADR 0064)", () => {
       dir: "/p/other",
       branches: ["a", "b"],
       current: false,
+      remote: "origin",
     });
     expect(one("git -C /work/x push")?.dir).toBe("/work/x");
     expect(one("git --git-dir=/x/.git push")?.dir).toBeNull();
@@ -157,10 +170,16 @@ describe("pushPlans (ADR 0064)", () => {
       { dir: "C:\\p\\app", branches: [], current: true },
     ]);
     expect(pushPlans("cd /d ..\\other && git.exe push origin a b", winCtx)).toEqual([
-      { dir: "C:\\p\\other", branches: ["a", "b"], current: false },
+      { dir: "C:\\p\\other", branches: ["a", "b"], current: false, remote: "origin" },
     ]);
     expect(pushPlans('git -C "C:\\Users\\Alice Smith\\proj" push origin fix', winCtx)).toEqual([
-      { dir: "C:\\Users\\Alice Smith\\proj", branches: ["fix"], current: false },
+      {
+        dir: "C:\\Users\\Alice Smith\\proj",
+        branches: ["fix"],
+        current: false,
+        remote: "origin",
+        source: "fix",
+      },
     ]);
     expect(pushPlans("git -C ~\\repo push", winCtx)).toEqual([
       { dir: "C:\\Users\\me\\repo", branches: [], current: true },
@@ -183,6 +202,41 @@ describe("pushPlans (ADR 0064)", () => {
     ]) {
       expect(one(command)?.wide, command).toBeDefined();
     }
+  });
+});
+
+describe("taskPushPlan", () => {
+  const ctx = { cwd: "/project", home: "/Users/me" };
+  it("reads bare and explicit pushes", () => {
+    expect(taskPushPlan("git push", ctx)).toEqual({ dir: "/project", branches: [], current: true });
+    expect(taskPushPlan("git push origin task", ctx)).toEqual({
+      dir: "/project",
+      remote: "origin",
+      source: "task",
+      branches: ["task"],
+      current: false,
+    });
+    expect(taskPushPlan("git -C sub push origin task", ctx)).toMatchObject({
+      dir: "/project/sub",
+      remote: "origin",
+      source: "task",
+      branches: ["task"],
+    });
+  });
+
+  it.each([
+    "git push --all",
+    "git push --force",
+    "git push -f origin task",
+    "git push --force-with-lease origin task",
+    "git push origin +task",
+    "git push origin :task",
+    "git push origin HEAD:task",
+    "git push origin task other",
+    "git push origin task && git push origin other",
+    "git push $(git remote)",
+  ])("holds unsupported form %s", (command) => {
+    expect(taskPushPlan(command, ctx)).toBeUndefined();
   });
 });
 

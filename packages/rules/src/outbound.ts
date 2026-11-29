@@ -218,6 +218,8 @@ export interface PushPlan {
   current: boolean;
   /** Set when it does more than update branches by name: what else it does. */
   wide?: string;
+  remote?: string;
+  source?: string;
 }
 
 /** Push options that do more than update the named branches. */
@@ -273,7 +275,10 @@ function gitPush(args: readonly string[], here: string | null, ctx: PathContext)
     if (PUSH_VALUE.has(w)) j += 1;
   }
   // The first plain word is the remote; the rest are refspecs.
+  if (positional[0] !== undefined) plan.remote = positional[0];
   const refspecs = positional.slice(1);
+  if (refspecs.length === 1)
+    plan.source = (refspecs[0] as string).replace(/^\+/, "").split(":")[0] as string;
   if (refspecs.length === 0) plan.current = true;
   for (const spec of refspecs) {
     const s = spec.replace(/^\+/, "");
@@ -324,6 +329,49 @@ export function pushPlans(command: string, ctx: PathContext): PushPlan[] | undef
     if (plan !== null) plans.push(plan);
   }
   return plans;
+}
+
+/** A hint for a push hidden in an unsupported shell form. It can only cause an approval. */
+export function mentionsGitPush(command: string): boolean {
+  const push = /\bgit(?:\.exe)?\b[^\n]*\bpush\b/i;
+  try {
+    return splitCommand(command).some(({ words }) => {
+      const [program, ...args] = programWords(words);
+      return (
+        /^(?:bash|sh|zsh|fish|cmd|powershell|pwsh|eval)$/.test(basename(program ?? "")) &&
+        push.test(args.join(" "))
+      );
+    });
+  } catch (error) {
+    if (error instanceof UnparsedCommandError) return push.test(command);
+    throw error;
+  }
+}
+
+/** A standalone push of at most one named branch. Git config is resolved by the caller. */
+export function taskPushPlan(command: string, ctx: PathContext): PushPlan | undefined {
+  try {
+    const segments = splitCommand(command);
+    const words = segments[0]?.words ?? [];
+    if (segments.length !== 1 || basename(words[0] ?? "") !== "git") return undefined;
+    let i = 1;
+    while (words[i] === "-C" && words[i + 1]) i += 2;
+    if (words[i] !== "push" || words.length > i + 3) return undefined;
+    const remote = words[i + 1];
+    const branch = words[i + 2];
+    const plainName = (word: string) => word.length > 0 && !/^[+-]|[\s~^:?*[\\<>|$%`]/u.test(word);
+    if (remote !== undefined && !plainName(remote)) return undefined;
+    if (
+      branch !== undefined &&
+      (!plainName(branch) || branch === "HEAD" || branch === "@" || branch.startsWith("refs/"))
+    )
+      return undefined;
+    const plan = gitPush(words.slice(1), ctx.cwd, ctx);
+    return plan?.wide === undefined && plan?.dir != null ? plan : undefined;
+  } catch (error) {
+    if (error instanceof UnparsedCommandError) return undefined;
+    throw error;
+  }
 }
 
 /** Words that ask for a step (ADR 0064). Coarse: they only show the owner said something like it. */

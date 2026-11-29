@@ -1,6 +1,7 @@
 // E2E scenarios for M1 (docs/spec/07-delivery.md): a real mock agent process speaks ACP,
 // the core decides, and a fake channel plays the owner.
 
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -257,6 +258,57 @@ describe("E2E-BATCH (ADR 0056)", () => {
     expect((card.view as ItemView).final).toBe("All handled");
     expect(store.decisionsFor(one?.itemId as string)[0]?.action).toBe("allow");
   });
+});
+
+describe("E2E-TASK-PUBLISH (ADR 0108)", () => {
+  it.each(["allow", "deny", "publish"] as const)(
+    "asks despite allowedSteps and refuses the raw push (%s)",
+    async (answer) => {
+      const project = mkdtempSync(join(tmpdir(), "agentherd-publish-project-"));
+      const remote = mkdtempSync(join(tmpdir(), "agentherd-publish-remote-"));
+      const git = (...args: string[]) =>
+        execFileSync("git", args, { cwd: project, encoding: "utf8" });
+      git("init", "-q", "-b", "main");
+      git("config", "user.name", "Owner");
+      git("config", "user.email", "owner@example.com");
+      git("commit", "-qm", "initial", "--allow-empty");
+      git("init", "--bare", "-q", "-b", "main", remote);
+      git("remote", "add", "origin", remote);
+      const { channel, herd, store } = await setup(ONE_PERMISSION("deny", "git push origin task"));
+      const { turn, taskId } = await herd.startTask(
+        "mock",
+        project,
+        "fix it and push",
+        undefined,
+        undefined,
+        undefined,
+        ["push"],
+      );
+      const card = await channel.waitFor(isOpenItem);
+      const view = card.view as ItemView;
+      expect(view.reason).toContain("task copy");
+      if (answer === "publish") {
+        const copy = store.task(taskId)?.workspace?.root;
+        expect(copy).toBeDefined();
+        writeFileSync(join(copy as string, "task.txt"), "task change\n");
+      }
+      await channel.tap(view.itemId, answer === "deny" ? "deny" : "allow");
+      expect((await turn).stopReason).toBe("end_turn");
+      expect(store.decisionsFor(view.itemId)[0]?.action).toBe(answer === "deny" ? "deny" : "allow");
+      if (answer === "publish") {
+        expect((card.view as ItemView).final).toContain("AgentHerd published origin/task (1 file)");
+        expect(store.auditRows("publish.pushed")).toHaveLength(1);
+        expect(store.task(taskId)?.workspace?.published?.branch).toBe("task");
+        return;
+      }
+      expect((card.view as ItemView).final).toContain(
+        answer === "allow" ? "Nothing was published" : "Denied by you",
+      );
+      expect(store.auditRows("publish.held")).toHaveLength(answer === "allow" ? 1 : 0);
+      expect(git("--git-dir", remote, "for-each-ref", "refs/heads").trim()).toBe("");
+    },
+    20_000,
+  );
 });
 
 describe("E2E-LEAVES-MAC (ADR 0056)", () => {

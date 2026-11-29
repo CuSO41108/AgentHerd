@@ -203,6 +203,10 @@ The `cwd` a task's agent gets ([ADR 0043](../adr/0043-tasks-work-on-hidden-copie
 - The copy is removed when the task ends and made again (from `refs/agentherd/tasks/<id>`) when
   it is continued. No branch is created and the owner's git index is never touched.
 - `agentherd run` runs in the given folder.
+- The copy keeps the owner's uncommitted work. When the agent requests a Git push, the owner
+  can approve AgentHerd publishing the task's changes from a clean baseline. AgentHerd denies
+  the original push. Overlaps and unclear file ownership go back to the owner
+  ([ADR 0108](../adr/0108-a-task-push-publishes-a-clean-branch.md)).
 
 ### Session states
 

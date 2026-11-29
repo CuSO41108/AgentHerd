@@ -41,6 +41,23 @@ const denyPush: Rule = {
 };
 
 describe("decide", () => {
+  it("always asks before publishing from a task copy", () => {
+    const ctx = {
+      mode: "assist" as const,
+      rules: [allowAll],
+      home: HOME,
+      allowedSteps: ["push"] as const,
+    };
+    const push = item({ command: "git push origin task" });
+    expect(decide(push, { ...ctx, inTaskCopy: true })).toMatchObject({
+      apply: false,
+      decision: {
+        action: "escalate",
+        reason: "leaves the Mac: push: pushes to a remote [task copy]",
+      },
+    });
+    expect(decide(push, { ...ctx, inTaskCopy: false }).apply).toBe(true);
+  });
   it.each(["assist", "auto"] as const)("no rule → approved in %s (ADR 0029)", (mode) => {
     const r = decide(item({ command: "pnpm test" }), { mode, rules: [], home: HOME });
     expect(r.apply).toBe(true);

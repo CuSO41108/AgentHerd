@@ -9,6 +9,7 @@ import {
   guardCheck,
   massDeleteCheck,
   matchRules,
+  mentionsGitPush,
   type OutboundResult,
   type OutboundStep,
   outboundCheck,
@@ -19,6 +20,7 @@ export interface PipelineContext {
   mode: Mode;
   rules: readonly Rule[];
   home: string;
+  inTaskCopy?: boolean;
   extraGuards?: readonly ExtraGuard[];
   /** Steps leaving the Mac that the owner allowed for this task (ADR 0056). */
   allowedSteps?: readonly OutboundStep[];
@@ -37,6 +39,7 @@ export interface PipelineContext {
 export const LEAVES_MAC = "leaves the Mac: ";
 /** Reason suffix of an allowed step that asks because a pull request woke the turn (ADR 0064). */
 export const PR_TURN = " [pull request turn]";
+export const TASK_COPY_PUSH = " [task copy]";
 
 export interface PipelineResult {
   decision: Decision;
@@ -146,6 +149,22 @@ function decideUnsafe(item: Item, ctx: PipelineContext): PipelineResult {
       const extra = guardCheck(item.toolCall, where, ctx.extraGuards);
       if (extra.hit && ctx.extraGuards?.some((g) => g.id === extra.id)) {
         return { decision: escalate(item, "high", `guard list: ${extra.reason}`), apply: false };
+      }
+    }
+  }
+  if (ctx.inTaskCopy && item.toolCall !== undefined && item.toolCall.kind !== "app") {
+    const command = item.toolCall.command;
+    if (command !== undefined) {
+      const plans = pushPlans(command, { cwd: item.cwd, home: ctx.home });
+      if (plans?.length || mentionsGitPush(command)) {
+        return {
+          decision: escalate(
+            item,
+            "high",
+            `${LEAVES_MAC}push: pushes to a remote${TASK_COPY_PUSH}`,
+          ),
+          apply: false,
+        };
       }
     }
   }
