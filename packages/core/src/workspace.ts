@@ -19,7 +19,7 @@ import {
   unlinkSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { isInside } from "@agentherd/rules";
 
 /**
@@ -214,15 +214,21 @@ export class Workspaces {
       return { kind: "inplace", cwd: project, project };
     }
     let top: string;
+    let rel: string;
     try {
       top = join((await this.git(["rev-parse", "--show-toplevel"], { cwd: project })).trim());
       // A repository without a commit has nothing to start a worktree from.
       await this.git(["rev-parse", "--verify", "--quiet", "HEAD"], { cwd: project });
+      // Git may report a physical path even when the project uses a symlink or short name.
+      rel = relative(realpathSync.native(top), realpathSync.native(project));
     } catch {
       return { kind: "inplace", cwd: project, project };
     }
+    if (isAbsolute(rel) || rel === ".." || rel.startsWith(`..${sep}`)) {
+      return { kind: "inplace", cwd: project, project };
+    }
     const root = this.rootFor(top, taskId);
-    const cwd = join(root, relative(top, project));
+    const cwd = join(root, rel);
     return this.locked(top, async () => {
       if (existsSync(join(root, ".git")) && previous?.base !== undefined) {
         const links = await this.linkDeps(top, root);

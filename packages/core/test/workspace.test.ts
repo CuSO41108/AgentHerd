@@ -1,9 +1,17 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { runGit, Workspaces } from "../src/workspace.ts";
+import { insideTaskCopy, runGit, Workspaces } from "../src/workspace.ts";
 
 let dir: string;
 let project: string;
@@ -88,6 +96,28 @@ describe("clean task publish", () => {
   function expectEmptyRemote() {
     expect(at(remote, "for-each-ref", "refs/heads")).toBe("");
   }
+
+  it("creates and publishes a copy when the project path is a directory link", {
+    timeout: 20_000,
+  }, async () => {
+    const link = join(dir, "project-link");
+    symlinkSync(project, link, process.platform === "win32" ? "junction" : "dir");
+    writeFileSync(join(project, ".env"), "local setting\n");
+    const ws = await spaces.create(taskId, link);
+    expect(ws.kind).toBe("copy");
+    expect(insideTaskCopy(ws.cwd, ws)).toBe(true);
+    expect(ws.cwd).toBe(ws.root);
+    expect(read(join(ws.cwd, ".env"))).toBe("local setting\n");
+    const target = await spaces.publishTarget(ws, ws.cwd, "origin", "task");
+    expect(target).toEqual({ remote: "origin", branch: "task" });
+    writeFileSync(join(ws.cwd, "task.txt"), "task file\n");
+    expect(await spaces.publish(ws, options)).toMatchObject({
+      kind: "pushed",
+      files: ["task.txt"],
+    });
+    expect(remoteFiles()).toContain("task.txt");
+    expect(remoteFiles()).not.toContain(".env");
+  });
 
   it("publishes the task's increment without staged, working, untracked or ignored owner files", {
     timeout: 20_000,
