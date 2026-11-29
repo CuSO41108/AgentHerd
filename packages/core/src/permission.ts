@@ -1,23 +1,13 @@
 // Permission requests from an agent: rules decide, or the owner gets an inbox item.
 
 import { randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
 import type { PermissionRequest } from "@agentherd/acp-client";
 import type { AgentProfile, Item } from "@agentherd/protocol";
-import { isInside, mentionsGitPush, pushPlans, redact, taskPushPlan } from "@agentherd/rules";
+import { mentionsGitPush, pushPlans, redact, taskPushPlan } from "@agentherd/rules";
 import { turnPermits } from "./github-watch.ts";
 import { type HerdContext, saveTask } from "./herd-context.ts";
-import { decide, TASK_COPY_PUSH } from "./pipeline.ts";
-import type { PublishResult } from "./workspace.ts";
-
-function insideCopy(dir: string, root: string): boolean {
-  if (isInside(dir, root)) return true;
-  try {
-    return isInside(realpathSync.native(dir), realpathSync.native(root));
-  } catch {
-    return false;
-  }
-}
+import { decide } from "./pipeline.ts";
+import { insideTaskCopy, type PublishResult } from "./workspace.ts";
 
 export async function onPermission(
   ctx: HerdContext,
@@ -31,18 +21,15 @@ export async function onPermission(
   const workspace = following?.workspace;
   const command = request.toolCall.command;
   const pathContext = { cwd, home: opts.userHome };
-  const root = workspace?.kind === "copy" ? workspace.root : undefined;
   const plans =
-    command === undefined || root === undefined || request.toolCall.kind === "app"
+    command === undefined || workspace?.kind !== "copy" || request.toolCall.kind === "app"
       ? []
       : pushPlans(command, pathContext);
   const copyPush =
-    root !== undefined &&
+    workspace?.kind === "copy" &&
     request.toolCall.kind !== "app" &&
     command !== undefined &&
-    (plans?.length
-      ? plans.some((plan) => insideCopy(plan.dir ?? cwd, root))
-      : insideCopy(cwd, root) && mentionsGitPush(command));
+    (Boolean(plans?.length) || mentionsGitPush(command));
   const item: Item = {
     id: randomUUID(),
     sessionId,
@@ -72,7 +59,7 @@ export async function onPermission(
   }
 
   const now = () => clock.now().toISOString();
-  if (result.apply && !copyPush) {
+  if (result.apply && (!copyPush || result.decision.action === "deny")) {
     const action = result.decision.action;
     const answered = (action === "allow" || action === "deny") && request.respond({ kind: action });
     if (answered) {
@@ -113,18 +100,21 @@ export async function onPermission(
           let published: PublishResult = { kind: "held", reason: "unsupported-form" };
           let target: { remote: string; branch: string } | undefined;
           try {
-            const plan =
-              command !== undefined && result.decision.reason.endsWith(TASK_COPY_PUSH)
-                ? taskPushPlan(command, pathContext)
-                : undefined;
-            if (plan?.dir != null) {
-              target = await ctx.workspaces.publishTarget(
+            const plan = command === undefined ? undefined : taskPushPlan(command, pathContext);
+            if (plans?.some(({ dir }) => dir !== null && !insideTaskCopy(dir, workspace))) {
+              published = { kind: "held", reason: "outside-copy" };
+            } else if (plan?.dir != null) {
+              const resolved = await ctx.workspaces.publishTarget(
                 workspace,
                 plan.dir,
                 plan.remote,
                 plan.branches[0],
               );
-              if (target !== undefined && !request.answered) {
+              if (request.answered) return { answered: false };
+              if (resolved === "outside-copy") {
+                published = { kind: "held", reason: "outside-copy" };
+              } else if (resolved !== undefined) {
+                target = resolved;
                 published = await ctx.workspaces.publish(workspace, {
                   ...target,
                   taskId,
@@ -133,6 +123,7 @@ export async function onPermission(
               }
             }
           } catch {
+            if (request.answered) return { answered: false };
             published = { kind: "failed", message: "git" };
           }
           const answered = respond("deny");

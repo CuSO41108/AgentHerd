@@ -12,18 +12,22 @@ commits only its own files. The copy can also contain ignored local settings suc
 
 ## Decision
 
-A Git push request from a task copy always asks the owner, even if `allowedSteps` includes
-`push`. After approval, AgentHerd handles a standalone push to one branch on one configured
-remote. It compares the copy with its owner-only baseline. It uses a temporary index based on
+A Git push request from a task-copy session asks the owner even if `allowedSteps` includes
+`push`. Existing owner deny rules still apply. Changing directories in a command does not
+change the session's approval policy. After approval, AgentHerd handles a standalone push
+from inside the copy to one branch on one configured remote. If it points outside the copy,
+the card explains why the publish was held. AgentHerd compares the copy with its owner-only
+baseline. It uses a temporary index based on
 the owner's committed tree to build a commit of the task's changes. The commit uses the
 owner's configured Git identity and names the task in its message. Ignored local files
 stay out of the publish.
 
-AgentHerd holds the publish when file ownership overlaps or is unclear, when the target is
+AgentHerd holds the publish when file ownership overlaps or is unclear, when a committed
+file and a task file require the same path as a file and a directory, when the target is
 protected, or when an existing branch cannot be verified as the last branch AgentHerd
 published for the task. It lists the reason and relevant paths on the card. The push uses
-an exact lease to require an absent branch or the previous published commit. In the latter
-case the previous commit is the direct parent, so the push can only fast-forward.
+an exact lease to require an absent branch or the previous published commit as the direct
+parent. This can only create or fast-forward a branch and cannot rewrite unrelated history.
 
 The original request always receives a denial. The success card names the branch and file
 count. The decision log records the owner's answer, and the publish audit records the
@@ -36,3 +40,6 @@ untouched by the publish. The copy shares local refs with other worktrees, so re
 ref before allowing the original command would still leave a race. The original command's
 Git configuration could also send other refs. AgentHerd sends one explicit refspec and
 leaves the task's original command blocked.
+
+This policy applies to Git push requests received through ACP. The task copy does not
+isolate filesystem access.

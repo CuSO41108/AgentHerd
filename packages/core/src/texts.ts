@@ -15,7 +15,10 @@ const PUBLISH_HOLD_EN: Record<PublishHold, string> = {
   "owner-head-moved": "Your repository HEAD changed.",
   "branch-exists": "The remote branch already exists.",
   "owner-branch": "The target is your current branch or a protected default branch.",
-  "unsupported-form": "Use one configured remote and one plain branch name.",
+  "unsupported-form":
+    "This command form is unsupported. Publish with a standalone Git push to one configured remote and one plain branch name.",
+  "outside-copy": "The push points outside the task copy. AgentHerd only publishes from the copy.",
+  "path-conflict": "A task file and a committed file need the same path as a file and a directory.",
   "non-regular-file": "A change includes a symlink, submodule or other unsupported file.",
   "nothing-to-publish": "There are no new task changes to publish.",
 };
@@ -30,7 +33,10 @@ const PUBLISH_HOLD_ZH: Record<PublishHold, string> = {
   "owner-head-moved": "你的仓库 HEAD 已变动。",
   "branch-exists": "远端分支已存在。",
   "owner-branch": "目标是你的当前分支或受保护的默认分支。",
-  "unsupported-form": "请使用一个已配置的远端和一个普通分支名。",
+  "unsupported-form":
+    "不支持这种命令形式。请使用独立的 Git 推送命令，指定一个已配置的远端和一个普通分支名。",
+  "outside-copy": "这条推送命令指向任务副本之外。AgentHerd 只从任务副本发布。",
+  "path-conflict": "任务文件与已提交文件在同一路径上存在文件和目录冲突。",
   "non-regular-file": "变更涉及符号链接、子模块或其他不支持的文件。",
   "nothing-to-publish": "没有新的任务变更可发布。",
 };

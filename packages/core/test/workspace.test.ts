@@ -92,6 +92,8 @@ describe("clean task publish", () => {
   it("publishes the task's increment without staged, working, untracked or ignored owner files", {
     timeout: 20_000,
   }, async () => {
+    writeFileSync(join(project, ".gitignore"), "node_modules/\n.env\nlogs/\n");
+    git("commit", "-qam", "ignore logs");
     writeFileSync(join(project, "a.txt"), "owner edit\n");
     writeFileSync(join(project, "staged"), "staged\n");
     git("add", "staged");
@@ -101,12 +103,15 @@ describe("clean task publish", () => {
     const ws = await spaces.create(taskId, project);
     expect(read(join(ws.cwd, ".env"))).toBe("local setting\n");
     writeFileSync(join(ws.cwd, "task.txt"), "task file\n");
+    mkdirSync(join(ws.cwd, "logs"));
+    writeFileSync(join(ws.cwd, "logs", "app.log"), "ignored log\n");
     at(ws.cwd, "add", "-A");
-    at(ws.cwd, "add", "-f", ".env");
+    at(ws.cwd, "add", "-f", ".env", "logs/app.log");
     at(ws.cwd, "commit", "-qm", "agent");
     const copyTip = at(ws.cwd, "rev-parse", "HEAD");
     // A normal named-remote push would mirror local refs or follow annotated tags.
     git("config", "remote.origin.mirror", "true");
+    git("config", "remote.origin.push", "refs/heads/*:refs/heads/*");
     git("config", "push.followTags", "true");
     git("tag", "-am", "owner tag", "owner-tag");
     expect(await spaces.publish(ws, options)).toMatchObject({
@@ -117,7 +122,7 @@ describe("clean task publish", () => {
     expect(at(remote, "show", "task:a.txt")).toBe("a1");
     expect(at(remote, "rev-list", "task").split("\n")).toEqual([
       ws.published?.commit,
-      ws.startHead,
+      ...git("rev-list", "HEAD").trim().split("\n"),
     ]);
     expect(at(remote, "show", "-s", "--format=%an <%ae>", "task")).toBe("Owner <o@example.com>");
     expect(at(remote, "for-each-ref", "--format=%(refname)")).toBe("refs/heads/task");
@@ -197,10 +202,85 @@ describe("clean task publish", () => {
     expect(await spaces.publish(ws, options)).toMatchObject({ kind: "pushed", files: ["b.txt"] });
     const first = at(remote, "rev-parse", "task");
     expect(remoteFiles()).not.toContain("b.txt");
+    expect(await spaces.afterTurn(ws, taskId)).toEqual({ applied: ["b.txt"], conflicts: [] });
+    await spaces.beforeTurn(ws, taskId);
     writeFileSync(join(ws.cwd, "c.txt"), "second edit\n");
     expect(await spaces.publish(ws, options)).toMatchObject({ kind: "pushed", files: ["c.txt"] });
     expect(at(remote, "rev-parse", "task^")).toBe(first);
     expect(remoteFiles()).toEqual([".gitignore", "a.txt", "c.txt"]);
+  });
+
+  it.each(["dir", "dir/owner.txt"])(
+    "holds a committed file/directory collision at %s",
+    async (taskPath) => {
+      const ws = await spaces.create(taskId, project);
+      const ownerPath = taskPath === "dir" ? "dir/owner.txt" : "dir";
+      for (const [cwd, path] of [
+        [project, ownerPath],
+        [ws.cwd, taskPath],
+      ] as const) {
+        if (path.includes("/")) mkdirSync(join(cwd, "dir"));
+        writeFileSync(join(cwd, path), "file\n");
+      }
+      git("add", "--", ownerPath);
+      git("commit", "-qm", "owner file");
+      expect(await spaces.publish(ws, options)).toEqual({
+        kind: "held",
+        reason: "path-conflict",
+        paths: [taskPath, ownerPath],
+      });
+      expectEmptyRemote();
+    },
+  );
+
+  it("publishes on top of an unrelated new owner commit", { timeout: 20_000 }, async () => {
+    const ws = await spaces.create(taskId, project);
+    writeFileSync(join(project, "owner.txt"), "owner file\n");
+    git("add", "owner.txt");
+    git("commit", "-qm", "owner commit");
+    writeFileSync(join(ws.cwd, "task.txt"), "task file\n");
+    expect(await spaces.publish(ws, options)).toMatchObject({
+      kind: "pushed",
+      files: ["task.txt"],
+    });
+    expect(at(remote, "rev-parse", "task^")).toBe(git("rev-parse", "HEAD").trim());
+    expect(remoteFiles()).toContain("owner.txt");
+  });
+
+  it("holds a symlink without requiring symlink privileges on Windows", async () => {
+    git("config", "core.symlinks", "false");
+    const ws = await spaces.create(taskId, project);
+    const blob = at(ws.cwd, "hash-object", "-w", "a.txt");
+    at(ws.cwd, "update-index", "--add", "--cacheinfo", `120000,${blob},link`);
+    at(ws.cwd, "commit", "-qm", "add symlink");
+    at(ws.cwd, "checkout-index", "--", "link");
+    expect(await spaces.publish(ws, options)).toEqual({
+      kind: "held",
+      reason: "non-regular-file",
+      paths: ["link"],
+    });
+    expectEmptyRemote();
+  });
+
+  it("fails with an identity error if the owner has no configured identity", {
+    timeout: 20_000,
+  }, async () => {
+    spaces = new Workspaces(home, (args, runOptions) =>
+      runGit(args, {
+        ...runOptions,
+        env: {
+          ...runOptions.env,
+          GIT_CONFIG_GLOBAL: join(dir, "no-global-config"),
+          GIT_CONFIG_NOSYSTEM: "1",
+        },
+      }),
+    );
+    git("config", "--unset", "user.name");
+    git("config", "--unset", "user.email");
+    const ws = await spaces.create(taskId, project);
+    writeFileSync(join(ws.cwd, "task.txt"), "task file\n");
+    expect(await spaces.publish(ws, options)).toEqual({ kind: "failed", message: "identity" });
+    expectEmptyRemote();
   });
 
   it("holds the owner's active branch and main", async () => {

@@ -12,6 +12,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   rmdirSync,
   rmSync,
   symlinkSync,
@@ -50,6 +51,15 @@ export interface TaskWorkspace {
   conflicts?: string[];
   /** The commit holding the task's version of `conflicts`. */
   conflictFrom?: string;
+}
+
+export function insideTaskCopy(dir: string, ws: TaskWorkspace): boolean {
+  if (ws.kind !== "copy" || ws.root === undefined) return false;
+  try {
+    return isInside(realpathSync.native(dir), realpathSync.native(ws.root));
+  } catch {
+    return false;
+  }
 }
 
 /** What the end of a turn copied back. */
@@ -121,6 +131,8 @@ export type PublishHold =
   | "branch-exists"
   | "owner-branch"
   | "unsupported-form"
+  | "outside-copy"
+  | "path-conflict"
   | "non-regular-file"
   | "nothing-to-publish";
 
@@ -144,6 +156,29 @@ interface TreeEntry {
 
 function sameEntry(a: TreeEntry | undefined, b: TreeEntry | undefined): boolean {
   return a?.mode === b?.mode && a?.object === b?.object;
+}
+
+/** Check for committed files that would occupy the same path as a task file or directory. */
+function pathConflict(
+  committed: ReadonlyMap<string, TreeEntry>,
+  changes: Change[],
+): string[] | undefined {
+  const removed = new Set(changes.filter(({ deleted }) => deleted).map(({ path }) => path));
+  const writes = new Set(changes.filter(({ deleted }) => !deleted).map(({ path }) => path));
+  const ancestors = (path: string) => {
+    const parts = path.split("/");
+    parts.pop();
+    return parts.map((_, i) => parts.slice(0, i + 1).join("/"));
+  };
+  for (const path of writes) {
+    const blocked = ancestors(path).find((parent) => committed.has(parent) && !removed.has(parent));
+    if (blocked !== undefined) return [path, blocked];
+  }
+  for (const path of committed.keys()) {
+    if (removed.has(path)) continue;
+    const blocked = ancestors(path).find((parent) => writes.has(parent));
+    if (blocked !== undefined) return [blocked, path];
+  }
 }
 
 export class Workspaces {
@@ -312,10 +347,15 @@ export class Workspaces {
     dir: string,
     remote: string | undefined,
     branch: string | undefined,
-  ): Promise<{ remote: string; branch: string } | undefined> {
-    if (ws.root === undefined || ws.top === undefined || !isInside(dir, ws.root)) return undefined;
+  ): Promise<{ remote: string; branch: string } | "outside-copy" | undefined> {
+    if (ws.root === undefined || ws.top === undefined || !insideTaskCopy(dir, ws))
+      return "outside-copy";
     const root = (await this.git(["rev-parse", "--show-toplevel"], { cwd: dir })).trim();
-    if (!isInside(root, ws.root) || !isInside(ws.root, root)) return undefined;
+    if (
+      !insideTaskCopy(root, ws) ||
+      !isInside(realpathSync.native(ws.root), realpathSync.native(root))
+    )
+      return "outside-copy";
     const current = await this.currentBranch(dir);
     const remotes = (await this.git(["remote"], { cwd: ws.top }))
       .trim()
@@ -431,6 +471,8 @@ export class Workspaces {
           apply.push(change);
         }
         if (apply.length === 0) return held("nothing-to-publish");
+        const blocked = pathConflict(currentHead, apply);
+        if (blocked !== undefined) return held("path-conflict", blocked);
 
         const remotes = (await this.git(["remote"], { cwd: top })).trim().split(/\r?\n/);
         if (!remotes.includes(remote)) return held("unsupported-form");

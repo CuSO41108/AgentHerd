@@ -41,6 +41,20 @@ const denyPush: Rule = {
 };
 
 describe("decide", () => {
+  it("applies an owner's deny rule for a push from a task-copy session", () => {
+    const result = decide(item({ command: "git push origin task" }), {
+      mode: "assist",
+      rules: [denyPush],
+      home: HOME,
+      inTaskCopy: true,
+      allowedSteps: ["push"],
+    });
+    expect(result).toMatchObject({
+      apply: true,
+      ruleId: denyPush.id,
+      decision: { action: "deny" },
+    });
+  });
   it("always asks before publishing from a task copy", () => {
     const ctx = {
       mode: "assist" as const,

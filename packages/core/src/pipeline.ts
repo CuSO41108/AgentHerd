@@ -152,7 +152,14 @@ function decideUnsafe(item: Item, ctx: PipelineContext): PipelineResult {
       }
     }
   }
-  if (ctx.inTaskCopy && item.toolCall !== undefined && item.toolCall.kind !== "app") {
+  const hit = matchRules(ctx.rules, item, ctx.home);
+  const deniedByRule = hit?.action === "deny" && ctx.mode !== "observe";
+  if (
+    !deniedByRule &&
+    ctx.inTaskCopy &&
+    item.toolCall !== undefined &&
+    item.toolCall.kind !== "app"
+  ) {
     const command = item.toolCall.command;
     if (command !== undefined) {
       const plans = pushPlans(command, { cwd: item.cwd, home: ctx.home });
@@ -168,10 +175,9 @@ function decideUnsafe(item: Item, ctx: PipelineContext): PipelineResult {
       }
     }
   }
-  const hit = matchRules(ctx.rules, item, ctx.home);
   // A step that leaves the Mac asks in every mode, unless the owner allowed it for this task.
   // Only an owner's deny rule beats it (stricter than asking); allow rules do not.
-  if (item.toolCall !== undefined && !(hit?.action === "deny" && ctx.mode !== "observe")) {
+  if (item.toolCall !== undefined && !deniedByRule) {
     const out = outboundCheck(item.toolCall);
     if (out !== undefined && !(ctx.allowedSteps ?? []).includes(out.step)) {
       return {
