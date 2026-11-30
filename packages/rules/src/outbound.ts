@@ -348,7 +348,7 @@ export function mentionsGitPush(command: string): boolean {
   }
 }
 
-/** A standalone push of at most one named branch. Git config is resolved by the caller. */
+/** A standalone push that explicitly names one configured remote and one branch. */
 export function taskPushPlan(command: string, ctx: PathContext): PushPlan | undefined {
   try {
     const segments = splitCommand(command);
@@ -356,14 +356,17 @@ export function taskPushPlan(command: string, ctx: PathContext): PushPlan | unde
     if (segments.length !== 1 || basename(words[0] ?? "") !== "git") return undefined;
     let i = 1;
     while (words[i] === "-C" && words[i + 1]) i += 2;
-    if (words[i] !== "push" || words.length > i + 3) return undefined;
+    if (words[i] !== "push" || words.length !== i + 3) return undefined;
     const remote = words[i + 1];
     const branch = words[i + 2];
     const plainName = (word: string) => word.length > 0 && !/^[+-]|[\s~^:?*[\\<>|$%`]/u.test(word);
-    if (remote !== undefined && !plainName(remote)) return undefined;
+    if (remote === undefined || !plainName(remote)) return undefined;
     if (
-      branch !== undefined &&
-      (!plainName(branch) || branch === "HEAD" || branch === "@" || branch.startsWith("refs/"))
+      branch === undefined ||
+      !plainName(branch) ||
+      branch === "HEAD" ||
+      branch === "@" ||
+      branch.startsWith("refs/")
     )
       return undefined;
     const plan = gitPush(words.slice(1), ctx.cwd, ctx);

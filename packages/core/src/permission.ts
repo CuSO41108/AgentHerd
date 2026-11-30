@@ -3,11 +3,25 @@
 import { randomUUID } from "node:crypto";
 import type { PermissionRequest } from "@agentherd/acp-client";
 import type { AgentProfile, Item } from "@agentherd/protocol";
-import { mentionsGitPush, pushPlans, redact, taskPushPlan } from "@agentherd/rules";
+import { matchRules, mentionsGitPush, pushPlans, redact, taskPushPlan } from "@agentherd/rules";
 import { turnPermits } from "./github-watch.ts";
 import { type HerdContext, saveTask } from "./herd-context.ts";
 import { decide } from "./pipeline.ts";
-import { insideTaskCopy, type PublishResult } from "./workspace.ts";
+import { insideTaskCopy, type PublishResult, type PublishTarget } from "./workspace.ts";
+
+/** Show a destination without URL credentials, query parameters or local absolute paths. */
+function destinationLabel(url: string): string {
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) {
+    const parsed = new URL(url);
+    if (parsed.hostname) return `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
+    url = parsed.pathname;
+  }
+  if (!/^[a-z]:[\\/]/i.test(url)) {
+    const ssh = /^(?:[^@/\\]+@)?([^:/\\]+):([^?#]+)$/.exec(url);
+    if (ssh) return `${ssh[1]}:${ssh[2]}`;
+  }
+  return url.split(/[\\/]/).filter(Boolean).at(-1) ?? "";
+}
 
 export async function onPermission(
   ctx: HerdContext,
@@ -83,6 +97,48 @@ export async function onPermission(
     return;
   }
 
+  let target: PublishTarget | undefined;
+  let detail: string | undefined;
+  let withoutTarget: PublishResult = { kind: "held", reason: "unsupported-form" };
+  if (copyPush && workspace !== undefined && command !== undefined) {
+    try {
+      const plan = taskPushPlan(command, pathContext);
+      if (plans?.some(({ dir }) => dir !== null && !insideTaskCopy(dir, workspace))) {
+        withoutTarget = { kind: "held", reason: "outside-copy" };
+      } else if (plan?.dir != null) {
+        const resolved = await ctx.workspaces.publishTarget(
+          workspace,
+          plan.dir,
+          plan.remote,
+          plan.branches[0],
+        );
+        if (resolved === "outside-copy") {
+          withoutTarget = { kind: "held", reason: "outside-copy" };
+        } else if (resolved !== undefined) {
+          detail = ctx.texts.taskPublishTarget(
+            resolved.remote,
+            resolved.branch,
+            destinationLabel(resolved.pushUrl),
+          );
+          target = resolved;
+        }
+      }
+    } catch {
+      withoutTarget = { kind: "failed", message: "git" };
+    }
+    if (request.answered || following?.ended) {
+      request.respond({ kind: "deny" });
+      store.updateItem(item.id, { state: "expired", decidedAt: now() });
+      return;
+    }
+    if (detail === undefined) {
+      detail =
+        withoutTarget.kind === "held"
+          ? ctx.texts.taskPublishHeld(withoutTarget.reason)
+          : ctx.texts.taskPublishFailed("git");
+    }
+  }
+
   ctx.registry.set(sessionId, "waiting-approval");
   const respond = (answer: "allow" | "deny") => {
     const ok = request.respond({ kind: answer });
@@ -97,41 +153,37 @@ export async function onPermission(
         if (answer !== "allow" || request.answered) return respond("deny");
         return (async () => {
           const taskId = following.task.id;
-          let published: PublishResult = { kind: "held", reason: "unsupported-form" };
-          let target: { remote: string; branch: string } | undefined;
-          try {
-            const plan = command === undefined ? undefined : taskPushPlan(command, pathContext);
-            if (plans?.some(({ dir }) => dir !== null && !insideTaskCopy(dir, workspace))) {
-              published = { kind: "held", reason: "outside-copy" };
-            } else if (plan?.dir != null) {
-              const resolved = await ctx.workspaces.publishTarget(
-                workspace,
-                plan.dir,
-                plan.remote,
-                plan.branches[0],
-              );
-              if (request.answered) return { answered: false };
-              if (resolved === "outside-copy") {
-                published = { kind: "held", reason: "outside-copy" };
-              } else if (resolved !== undefined) {
-                target = resolved;
-                published = await ctx.workspaces.publish(workspace, {
+          const auditTarget =
+            target === undefined ? {} : { remote: target.remote, branch: target.branch };
+          const published =
+            target === undefined
+              ? withoutTarget
+              : await ctx.workspaces.publish(workspace, {
                   ...target,
                   taskId,
                   taskTitle: redact(following.task.title, opts.secrets),
+                  beforePush: () => {
+                    if (request.answered || following.ended) return "cancelled";
+                    if (
+                      ctx.mode() !== "observe" &&
+                      matchRules(store.listRules(), item, opts.userHome)?.action === "deny"
+                    )
+                      return "denied-by-rule";
+                  },
                 });
-              }
-            }
-          } catch {
-            if (request.answered) return { answered: false };
-            published = { kind: "failed", message: "git" };
+          if (
+            published.kind !== "pushed" &&
+            (published.kind === "cancelled" || request.answered || following.ended)
+          ) {
+            respond("deny");
+            return { answered: false };
           }
           const answered = respond("deny");
           if (published.kind === "pushed") {
             saveTask(ctx, following);
             store.audit("publish.pushed", {
               taskId,
-              ...target,
+              ...auditTarget,
               commit: published.commit,
               paths: published.files,
             });
@@ -146,7 +198,7 @@ export async function onPermission(
           if (published.kind === "held") {
             store.audit("publish.held", {
               taskId,
-              ...target,
+              ...auditTarget,
               reason: published.reason,
               paths: published.paths,
             });
@@ -158,12 +210,14 @@ export async function onPermission(
               ),
             };
           }
-          store.audit("publish.failed", { taskId, ...target, reason: published.message });
+          store.audit("publish.failed", { taskId, ...auditTarget, reason: published.message });
           return { answered, final: ctx.texts.taskPublishFailed(published.message) };
         })();
       },
     },
     result.decision.reason,
     following?.task.title,
+    false,
+    detail,
   );
 }

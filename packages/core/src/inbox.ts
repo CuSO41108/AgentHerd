@@ -50,6 +50,7 @@ interface Entry {
   target: Answerable;
   reason: string;
   taskLabel?: string;
+  detail?: string;
   channelApproval: boolean;
   separateCard: boolean;
   card?: Card;
@@ -216,6 +217,7 @@ export class Inbox {
     reason: string,
     taskLabel?: string,
     approval: boolean | "separate-card" = false,
+    detail?: string,
   ): Promise<void> {
     const queue = this.queues.get(item.sessionId) ?? [];
     this.queues.set(item.sessionId, queue);
@@ -229,6 +231,7 @@ export class Inbox {
       closing: false,
     };
     if (taskLabel !== undefined) entry.taskLabel = taskLabel;
+    if (detail !== undefined) entry.detail = detail;
     queue.push(entry);
     if (queue.length === 1) await this.show(entry);
   }
@@ -506,10 +509,13 @@ export class Inbox {
     const { secrets } = this.opts;
     const texts = this.texts;
     const [first] = card.entries as [Entry];
+    const withDetail = (entry: Entry, body: string) =>
+      entry.detail === undefined ? body : redact(`${entry.detail}\n${body}`, secrets);
     if (card.entries.length === 1) {
       const view = itemView(first.item, first.reason, secrets, texts);
       if (first.channelApproval)
         view.body = itemBody(first.item, secrets, texts, BODY_MAX_LINES, true);
+      view.body = withDetail(first, view.body);
       if (first.taskLabel !== undefined) view.taskLabel = first.taskLabel;
       if (first.final !== undefined) return { ...view, options: [], final: first.final };
       return view;
@@ -519,7 +525,10 @@ export class Inbox {
         itemId: e.item.id,
         n: i + 1,
         title: redact(e.item.title, secrets),
-        body: itemBody(e.item, secrets, texts, LINE_BODY_MAX_LINES, e.channelApproval),
+        body: withDetail(
+          e,
+          itemBody(e.item, secrets, texts, LINE_BODY_MAX_LINES, e.channelApproval),
+        ),
         risk: e.item.risk,
         reason: redact(reasonText(e.reason, texts), secrets),
         options: e.final === undefined ? options(texts).slice(0, 2) : [],

@@ -74,7 +74,13 @@ describe("Workspaces", () => {
 
 describe("clean task publish", () => {
   const taskId = "task-publish";
-  const options = { taskId, taskTitle: "Fix the bug", remote: "origin", branch: "task" };
+  const options = {
+    taskId,
+    taskTitle: "Fix the bug",
+    remote: "origin",
+    branch: "task",
+    pushUrl: "",
+  };
   let remote: string;
   let spaces: Workspaces;
 
@@ -82,6 +88,7 @@ describe("clean task publish", () => {
     remote = join(dir, "remote.git");
     git("init", "--bare", "-q", "-b", "main", remote);
     git("remote", "add", "origin", remote);
+    options.pushUrl = remote;
     spaces = new Workspaces(home);
   });
 
@@ -109,7 +116,7 @@ describe("clean task publish", () => {
     expect(ws.cwd).toBe(ws.root);
     expect(read(join(ws.cwd, ".env"))).toBe("local setting\n");
     const target = await spaces.publishTarget(ws, ws.cwd, "origin", "task");
-    expect(target).toEqual({ remote: "origin", branch: "task" });
+    expect(target).toEqual({ remote: "origin", branch: "task", pushUrl: remote });
     writeFileSync(join(ws.cwd, "task.txt"), "task file\n");
     expect(await spaces.publish(ws, options)).toMatchObject({
       kind: "pushed",
@@ -238,6 +245,47 @@ describe("clean task publish", () => {
     expect(await spaces.publish(ws, options)).toMatchObject({ kind: "pushed", files: ["c.txt"] });
     expect(at(remote, "rev-parse", "task^")).toBe(first);
     expect(remoteFiles()).toEqual([".gitignore", "a.txt", "c.txt"]);
+  });
+
+  it("fast-forwards a repeat publish that reverts the last task change", async () => {
+    const ws = await spaces.create(taskId, project);
+    writeFileSync(join(ws.cwd, "task.txt"), "task edit\n");
+    expect(await spaces.publish(ws, options)).toMatchObject({
+      kind: "pushed",
+      files: ["task.txt"],
+    });
+    const first = at(remote, "rev-parse", "task");
+    await spaces.afterTurn(ws, taskId);
+    await spaces.beforeTurn(ws, taskId);
+    rmSync(join(ws.cwd, "task.txt"));
+    expect(await spaces.publish(ws, options)).toMatchObject({
+      kind: "pushed",
+      files: ["task.txt"],
+    });
+    expect(at(remote, "rev-parse", "task^")).toBe(first);
+    expect(remoteFiles()).not.toContain("task.txt");
+    expect(await spaces.publish(ws, options)).toEqual({
+      kind: "held",
+      reason: "nothing-to-publish",
+    });
+  });
+
+  it("does not push when cancelled during the remote check", async () => {
+    let cancelled = false;
+    const spaces = new Workspaces(home, async (args, gitOptions) => {
+      const result = await runGit(args, gitOptions);
+      if (args[0] === "ls-remote") cancelled = true;
+      return result;
+    });
+    const ws = await spaces.create(taskId, project);
+    writeFileSync(join(ws.cwd, "task.txt"), "task edit\n");
+    expect(
+      await spaces.publish(ws, {
+        ...options,
+        beforePush: () => (cancelled ? "cancelled" : undefined),
+      }),
+    ).toEqual({ kind: "cancelled" });
+    expectEmptyRemote();
   });
 
   it.each(["dir", "dir/owner.txt"])(

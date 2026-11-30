@@ -610,14 +610,16 @@ words of the command.
 
 Git push requests from a task-copy session ask the owner even when `allowedSteps` includes
 `push` or the command changes directories. Existing owner deny rules still apply
-([ADR 0108](../adr/0108-a-task-push-publishes-a-clean-branch.md)). Approval lets
-AgentHerd publish one branch on a configured remote if the command resolves inside the
-copy. The commit starts from the owner's
-committed tree and includes only changes attributed to the task, with ignored local files
-left out. AgentHerd holds unsupported pushes, pushes outside the copy, overlapping changes,
+([ADR 0108](../adr/0108-a-task-push-publishes-a-clean-branch.md)), including when a guard asks.
+Use `git push <remote> <branch>` from inside the copy. The card shows the destination before
+the owner approves. A destination change or cancellation before the push starts stops the
+publish. The commit starts from the owner's committed tree and includes only changes attributed
+to the task, with ignored local files left out. AgentHerd holds unsupported pushes, pushes outside
+the copy, overlapping changes,
 file and directory conflicts, unresolved conflicts,
 protected branches, and existing branches it cannot verify as its own. Every outcome
 denies the original push and the card shows the result.
+If the task reverts its last published change, another publish updates the remote branch.
 
 ### Reviewer
 

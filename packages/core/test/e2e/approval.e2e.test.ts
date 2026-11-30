@@ -307,6 +307,7 @@ describe("E2E-TASK-PUBLISH (ADR 0108)", () => {
       const card = await channel.waitFor(isOpenItem);
       const view = card.view as ItemView;
       expect(view.reason).toContain("task copy");
+      expect(view.body).toContain("Publish to origin/task (");
       if (answer === "publish") {
         const copy = store.task(taskId)?.workspace?.root;
         expect(copy).toBeDefined();
@@ -412,6 +413,62 @@ describe("E2E-TASK-PUBLISH (ADR 0108)", () => {
     expect(remoteRefs()).toContain("refs/heads/task");
   });
 
+  it("keeps an owner deny rule in force when an extra guard asks", {
+    timeout: 20_000,
+  }, async () => {
+    const { project, remoteRefs } = publishFixture();
+    const { channel, herd, store } = await setup(ONE_PERMISSION("deny", "git push origin task"), {
+      extraGuards: [{ id: "push-guard", command: "git push*", reason: "Review pushes" }],
+    });
+    herd.addRule({
+      id: "deny-push",
+      action: "deny",
+      match: { command: "git push*" },
+      createdAt: "2026-11-29T00:00:00Z",
+      createdBy: "owner",
+    });
+    const { taskId, turn } = await herd.startTask("mock", project, "fix it");
+    const card = await channel.waitFor(isOpenItem);
+    const root = store.task(taskId)?.workspace?.root;
+    if (root === undefined) throw new Error("expected task copy");
+    writeFileSync(join(root, "task.txt"), "task change\n");
+    await channel.tap((card.view as ItemView).itemId, "allow");
+    await turn;
+    expect((card.view as ItemView).final).toContain("An owner rule denies this push");
+    expect(remoteRefs()).toBe("");
+  });
+
+  it.each(["implicit", "changed"] as const)(
+    "holds a push with an %s destination",
+    async (kind) => {
+      const { project, git, remoteRefs } = publishFixture();
+      const other = mkdtempSync(join(tmpdir(), "agentherd-other-remote-"));
+      git("init", "--bare", "-q", "-b", "main", other);
+      git("remote", "add", "fork", other);
+      git("config", "remote.pushDefault", "fork");
+      const { channel, herd, store } = await setup(
+        ONE_PERMISSION("deny", kind === "implicit" ? "git push" : "git push origin task"),
+      );
+      const { taskId, turn } = await herd.startTask("mock", project, "fix it");
+      const card = await channel.waitFor(isOpenItem);
+      const view = card.view as ItemView;
+      const root = store.task(taskId)?.workspace?.root;
+      if (root === undefined) throw new Error("expected task copy");
+      writeFileSync(join(root, "task.txt"), "task change\n");
+      if (kind === "changed") git("remote", "set-url", "--push", "origin", other);
+      await channel.tap(view.itemId, "allow");
+      await turn;
+      expect((card.view as ItemView).final).toContain(
+        kind === "changed"
+          ? "The push destination changed"
+          : "Specify a configured remote and a branch explicitly",
+      );
+      expect(remoteRefs()).toBe("");
+      expect(git("--git-dir", other, "for-each-ref", "refs/heads")).toBe("");
+    },
+    20_000,
+  );
+
   it("persists the owner baseline before the next turn can request permission", {
     timeout: 20_000,
   }, async () => {
@@ -455,15 +512,14 @@ describe("E2E-TASK-PUBLISH (ADR 0108)", () => {
       });
     try {
       const { taskId, turn } = await herd.startTask("mock", project, "fix it");
-      const card = await channel.waitFor(isOpenItem);
-      const { itemId } = card.view as ItemView;
-      const approval = channel.tap(itemId, "allow");
       await vi.waitFor(() => expect(target).toHaveBeenCalledOnce());
+      const itemId = store.openItems()[0]?.id;
+      if (itemId === undefined) throw new Error("expected pending permission");
       await herd.cancelTurn(taskId);
       release();
-      await approval;
       await turn;
-      expect(store.getItem(itemId)?.state).toBe("expired");
+      await vi.waitFor(() => expect(store.getItem(itemId)?.state).toBe("expired"));
+      expect(channel.ofKind("item")).toHaveLength(0);
       expect(store.auditRowsLike("publish.", 10)).toHaveLength(0);
       expect(remoteRefs()).toBe("");
     } finally {

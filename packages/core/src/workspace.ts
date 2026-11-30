@@ -127,6 +127,8 @@ export type PublishHold =
   | "owner-working-change"
   | "mixed-ownership"
   | "remote-moved"
+  | "destination-changed"
+  | "denied-by-rule"
   | "owner-head-moved"
   | "branch-exists"
   | "owner-branch"
@@ -135,6 +137,13 @@ export type PublishHold =
   | "path-conflict"
   | "non-regular-file"
   | "nothing-to-publish";
+
+export interface PublishTarget {
+  remote: string;
+  branch: string;
+  /** May contain credentials. Do not store it or put it on a card. */
+  pushUrl: string;
+}
 
 export type PublishResult =
   | {
@@ -145,6 +154,7 @@ export type PublishResult =
       files: string[];
       baseline: string;
     }
+  | { kind: "cancelled" }
   | { kind: "held"; reason: PublishHold; paths?: string[] }
   | { kind: "failed"; message: "identity" | "git" };
 
@@ -353,41 +363,24 @@ export class Workspaces {
     dir: string,
     remote: string | undefined,
     branch: string | undefined,
-  ): Promise<{ remote: string; branch: string } | "outside-copy" | undefined> {
+  ): Promise<PublishTarget | "outside-copy" | undefined> {
     if (ws.root === undefined || ws.top === undefined || !insideTaskCopy(dir, ws))
       return "outside-copy";
     const root = (await this.git(["rev-parse", "--show-toplevel"], { cwd: dir })).trim();
-    if (
-      !insideTaskCopy(root, ws) ||
-      !isInside(realpathSync.native(ws.root), realpathSync.native(root))
-    )
+    if (relative(realpathSync.native(ws.root), realpathSync.native(root)) !== "")
       return "outside-copy";
-    const current = await this.currentBranch(dir);
-    const remotes = (await this.git(["remote"], { cwd: ws.top }))
-      .trim()
-      .split(/\r?\n/)
-      .filter(Boolean);
-    const upstream =
-      remote === undefined && current !== ""
-        ? (
-            await this.git(["config", "--get", `branch.${current}.remote`], {
-              cwd: dir,
-              allowExitOne: true,
-            })
-          ).trim()
-        : "";
-    const name =
-      remote ??
-      (upstream ||
-        (remotes.includes("origin") ? "origin" : remotes.length === 1 ? remotes[0] : undefined));
-    const target = branch ?? current;
-    if (name === undefined || !remotes.includes(name) || target === "") return undefined;
-    return { remote: name, branch: target };
+    if (remote === undefined || branch === undefined) return undefined;
+    const pushUrl = await this.pushUrl(ws.top, remote);
+    if (pushUrl !== undefined) return { remote, branch, pushUrl };
   }
 
   async publish(
     ws: TaskWorkspace,
-    options: { taskId: string; taskTitle: string; remote: string; branch: string },
+    options: PublishTarget & {
+      taskId: string;
+      taskTitle: string;
+      beforePush?: () => "cancelled" | "denied-by-rule" | undefined;
+    },
   ): Promise<PublishResult> {
     const { top, root, start, startHead, base } = ws;
     const baseline = ws.baseline ?? start;
@@ -402,11 +395,18 @@ export class Workspaces {
     ) {
       return { kind: "held", reason: "unsupported-form" };
     }
-    const { taskId, taskTitle, remote, branch } = options;
+    const { taskId, taskTitle, remote, branch, pushUrl: url, beforePush } = options;
     const held = (reason: PublishHold, paths?: string[]): PublishResult =>
       paths === undefined ? { kind: "held", reason } : { kind: "held", reason, paths };
+    const stopped = (): PublishResult | undefined => {
+      const reason = beforePush?.();
+      if (reason === "cancelled") return { kind: "cancelled" };
+      if (reason !== undefined) return held(reason);
+    };
     try {
       return await this.locked(top, async (): Promise<PublishResult> => {
+        const stoppedBeforePlanning = stopped();
+        if (stoppedBeforePlanning !== undefined) return stoppedBeforePlanning;
         if (ws.conflicts?.length) return held("unresolved-conflict", ws.conflicts);
         const ref = `refs/heads/${branch}`;
         if (
@@ -423,13 +423,17 @@ export class Workspaces {
         if (validRef.trim() !== ref) return held("unsupported-form");
         if (branch === "main" || branch === "master" || branch === (await this.currentBranch(top)))
           return held("owner-branch");
+        const previous =
+          ws.published?.remote === remote && ws.published.branch === branch
+            ? ws.published
+            : undefined;
 
         const links = ws.links ?? [];
         const copy = await this.commitCopy(root, links);
         const changes = (await this.changes(top, baseline, copy)).filter(
           ({ path }) => !links.some((link) => path === link || path.startsWith(`${link}/`)),
         );
-        if (changes.length === 0) return held("nothing-to-publish");
+        if (changes.length === 0 && previous === undefined) return held("nothing-to-publish");
         const ownerNow = await this.snapshot(top);
         const committed = await this.rev(top, `${ownerNow}^`);
         const common = await this.git(["merge-base", start, committed], {
@@ -456,6 +460,16 @@ export class Workspaces {
         const ignoredPaths = new Set(ignored.split("\0").map((path) => path.slice(2)));
         const staged = await this.stagedPaths(top, committed);
         const apply: Change[] = [];
+        const ownershipHold = (path: string): PublishResult | undefined => {
+          if (!sameEntry(initial.get(path), initialHead.get(path)))
+            return held("owner-wip-at-start", [path]);
+          if (!sameEntry(ownerBaseline.get(path), currentHead.get(path)))
+            return held("owner-committed-change", [path]);
+          if (staged.has(path) || !sameEntry(working.get(path), synced.get(path)))
+            return held("owner-working-change", [path]);
+          if (!sameEntry(ownerBaseline.get(path), initial.get(path)))
+            return held("mixed-ownership", [path]);
+        };
         for (const change of changes) {
           const { path } = change;
           const entry = task.get(path);
@@ -466,36 +480,17 @@ export class Workspaces {
             continue;
           if (entry !== undefined && (entry.type !== "blob" || !/^100(644|755)$/.test(entry.mode)))
             return held("non-regular-file", [path]);
-          if (!sameEntry(initial.get(path), initialHead.get(path)))
-            return held("owner-wip-at-start", [path]);
-          if (!sameEntry(ownerBaseline.get(path), currentHead.get(path)))
-            return held("owner-committed-change", [path]);
-          if (staged.has(path) || !sameEntry(working.get(path), synced.get(path)))
-            return held("owner-working-change", [path]);
-          if (!sameEntry(ownerBaseline.get(path), initial.get(path)))
-            return held("mixed-ownership", [path]);
+          const conflict = ownershipHold(path);
+          if (conflict !== undefined) return conflict;
           apply.push(change);
         }
-        if (apply.length === 0) return held("nothing-to-publish");
+        if (apply.length === 0 && previous === undefined) return held("nothing-to-publish");
         const blocked = pathConflict(currentHead, apply);
         if (blocked !== undefined) return held("path-conflict", blocked);
 
-        const remotes = (await this.git(["remote"], { cwd: top })).trim().split(/\r?\n/);
-        if (!remotes.includes(remote)) return held("unsupported-form");
-        // Use the same single destination for checks and push, without named-remote refspecs.
-        const urls = (
-          await this.git(["remote", "get-url", "--push", "--all", "--", remote], { cwd: top })
-        )
-          .trim()
-          .split(/\r?\n/);
-        const url = urls[0];
-        if (urls.length !== 1 || !url) return held("unsupported-form");
+        if ((await this.pushUrl(top, remote)) !== url) return held("destination-changed");
         const { defaultRef, tip } = await this.remoteRefs(top, url, ref);
         if (defaultRef === ref) return held("owner-branch");
-        const previous =
-          ws.published?.remote === remote && ws.published.branch === branch
-            ? ws.published
-            : undefined;
         if (previous !== undefined) {
           if (tip !== previous.commit) return held("remote-moved");
           if (committed !== previous.base) return held("owner-head-moved");
@@ -507,23 +502,34 @@ export class Workspaces {
           if (!value.trim()) return { kind: "failed", message: "identity" };
         }
         const tree = await this.applyTree(top, committed, task, apply);
+        const parent = previous?.commit ?? committed;
+        const publishedChanges = await this.changes(top, parent, tree);
+        if (publishedChanges.length === 0) return held("nothing-to-publish");
+        // Reverting a prior publish can change paths absent from the current task delta.
+        const appliedPaths = new Set(apply.map(({ path }) => path));
+        const affected = [...apply];
+        for (const change of publishedChanges) {
+          const { path } = change;
+          if (appliedPaths.has(path)) continue;
+          const conflict = ownershipHold(path);
+          if (conflict !== undefined) return conflict;
+          affected.push(change);
+        }
         const message =
           `AgentHerd: ${taskTitle.replace(/[\r\n]+/g, " ")}\n\nPublished for task ${taskId}.\n` +
           "The copy's snapshot and the owner's uncommitted changes are not part of this commit.\n";
         const commit = (
-          await this.git(["commit-tree", tree, "-p", previous?.commit ?? committed, "-F", "-"], {
+          await this.git(["commit-tree", tree, "-p", parent, "-F", "-"], {
             cwd: top,
             input: message,
           })
         ).trim();
-        const publishedChanges = await this.changes(top, previous?.commit ?? committed, commit);
-        if (publishedChanges.length === 0) return held("nothing-to-publish");
         // Check again after preparing the commit, just before it leaves the machine.
         const latest = await this.snapshot(top);
         if ((await this.rev(top, `${latest}^`)) !== committed) return held("owner-head-moved");
         const latestTree = await this.tree(top, latest);
         const latestStaged = await this.stagedPaths(top, committed);
-        const overlaps = apply.filter(
+        const overlaps = affected.filter(
           ({ path }) =>
             latestStaged.has(path) || !sameEntry(latestTree.get(path), working.get(path)),
         );
@@ -533,6 +539,9 @@ export class Workspaces {
             overlaps.map(({ path }) => path),
           );
         if (branch === (await this.currentBranch(top))) return held("owner-branch");
+        if ((await this.pushUrl(top, remote)) !== url) return held("destination-changed");
+        const stoppedBeforePush = stopped();
+        if (stoppedBeforePush !== undefined) return stoppedBeforePush;
         // Require the advertised ref to still be absent or our exact previous commit.
         // In the latter case that commit is the new commit's direct parent, so an
         // accepted update can only fast-forward.
@@ -689,6 +698,15 @@ export class Workspaces {
       { cwd },
     );
     return new Set(names.split("\0").filter(Boolean));
+  }
+
+  private async pushUrl(cwd: string, remote: string): Promise<string | undefined> {
+    const remotes = (await this.git(["remote"], { cwd })).trim().split(/\r?\n/);
+    if (!remotes.includes(remote)) return undefined;
+    const urls = (await this.git(["remote", "get-url", "--push", "--all", "--", remote], { cwd }))
+      .trim()
+      .split(/\r?\n/);
+    if (urls.length === 1 && urls[0]) return urls[0];
   }
 
   private async remoteRefs(cwd: string, url: string, ref: string) {

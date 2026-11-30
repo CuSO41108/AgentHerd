@@ -207,8 +207,7 @@ describe("pushPlans (ADR 0064)", () => {
 
 describe("taskPushPlan", () => {
   const ctx = { cwd: "/project", home: "/Users/me" };
-  it("reads bare and explicit pushes", () => {
-    expect(taskPushPlan("git push", ctx)).toEqual({ dir: "/project", branches: [], current: true });
+  it("reads explicit pushes", () => {
     expect(taskPushPlan("git push origin task", ctx)).toEqual({
       dir: "/project",
       remote: "origin",
@@ -225,6 +224,8 @@ describe("taskPushPlan", () => {
   });
 
   it.each([
+    "git push",
+    "git push origin",
     "git push --all",
     "git push --force",
     "git push -f origin task",
