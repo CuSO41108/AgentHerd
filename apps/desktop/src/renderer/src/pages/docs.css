@@ -789,10 +789,20 @@
 .ah-doc-editor ::selection {
   background: color-mix(in srgb, var(--color-accent) 35%, transparent);
 }
-.ah-doc-editor .milkdown .ProseMirror > *:hover {
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--color-hover) 70%, transparent);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-hover) 70%, transparent);
+/* Like Feishu: no tint on the block under the mouse, only a small, quiet handle beside it. */
+.ah-doc-editor .milkdown .milkdown-block-handle {
+  gap: 0;
+}
+.ah-doc-editor .milkdown .milkdown-block-handle .operation-item {
+  width: 22px;
+  height: 22px;
+  padding: 3px;
+  border-radius: 5px;
+}
+.ah-doc-editor .milkdown .milkdown-block-handle .operation-item svg {
+  width: 16px;
+  height: 16px;
+  fill: var(--color-ink-faint, var(--color-ink-muted));
 }
 .ah-doc-editor .milkdown .milkdown-toolbar,
 .ah-doc-editor .milkdown .milkdown-slash-menu {
