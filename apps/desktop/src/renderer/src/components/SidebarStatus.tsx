@@ -1,5 +1,6 @@
-// The sidebar's footer: one line that says whether Feishu is connected. When the owner can do
-// something about a connect error, a click shows it with 重新连接.
+// The sidebar's footer: one line that shows only when something is wrong (the service or Feishu
+// is not connected); a working connection says nothing. When the owner can do something about a
+// connect error, a click shows it with 重新连接.
 
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../store";
@@ -46,7 +47,9 @@ export function SidebarStatus() {
     );
   }
 
-  const tone = channel?.connected ? "green" : retry ? "red" : channel?.bound ? "amber" : "gray";
+  // Connected is the normal state; the sidebar stays quiet about it.
+  if (channel?.connected) return null;
+  const tone = retry ? "red" : channel?.bound ? "amber" : "gray";
   return (
     <div ref={root} className="relative mt-auto px-2.5 py-3">
       {showPopover && (
@@ -82,7 +85,7 @@ export function SidebarStatus() {
         className={`${LINE} hover:bg-hover hover:text-ink`}
       >
         <Dot tone={tone} />
-        {channel?.connected ? "已连接飞书" : "飞书未连接"}
+        飞书未连接
       </button>
     </div>
   );

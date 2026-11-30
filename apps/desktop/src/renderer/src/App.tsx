@@ -81,14 +81,10 @@ function Sidebar() {
       {/* The traffic lights of the hiddenInset title bar sit in this strip on macOS;
           Windows/Linux reserve 36px to align with the top caption frame strip. */}
       <div className={`app-drag shrink-0 ${mac ? "h-(--ah-titlebar-height)" : "h-9"}`} />
-      <div className="app-drag flex items-center gap-2.5 px-4 pt-1 pb-5">
+      <div className="app-drag px-4 pt-1 pb-5">
         <Logo size={28} />
-        <div className="min-w-0">
-          <div className="font-semibold text-base text-ink tracking-[-0.1px]">AgentHerd</div>
-          <div className="truncate text-ink-muted text-xs">管理你的 Agent</div>
-        </div>
       </div>
-      <nav className="flex flex-col gap-px px-2.5">
+      <nav className="flex flex-col gap-px px-2">
         {NAV.map(({ page: p, label, icon: Icon }) => {
           const active = page === p;
           return (
@@ -105,7 +101,7 @@ function Sidebar() {
               }`}
             >
               <Icon
-                size={16}
+                size={18}
                 strokeWidth={1.75}
                 className={active ? "text-accent-text" : "text-ink-muted"}
               />
