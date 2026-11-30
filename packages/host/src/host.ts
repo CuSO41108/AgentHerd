@@ -77,6 +77,7 @@ import type {
   DanjuanView,
   DingTalkView,
   DocChange,
+  DocEdit,
   DocEntry,
   DocProblem,
   DocsTree,
@@ -540,6 +541,10 @@ export class Host implements HostApi {
   moveDoc(id: string, folder: string): DocChange {
     const next = this.docList.move(id, folder);
     return { id: next, tree: this.docList.tree() };
+  }
+
+  saveDoc(id: string, change: DocEdit): DocView {
+    return this.docList.save(id, change);
   }
 
   removeDoc(id: string): DocsTree {

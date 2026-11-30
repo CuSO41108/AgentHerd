@@ -1139,6 +1139,16 @@ function installFakeBridge(): void {
       return delay({ id, tree: structuredClone(docs) });
     },
     moveDoc: async (id) => delay({ id, tree: structuredClone(docs) }),
+    saveDoc: async (id, change) => {
+      const d = docs.docs.find((x) => x.id === id);
+      if (d !== undefined) {
+        d.title = change.title;
+        if (change.summary.trim() === "") delete d.summary;
+        else d.summary = change.summary;
+        d.updated = new Date().toISOString();
+      }
+      return delay({ ...sampleDoc(docs, id), body: change.body });
+    },
     removeDoc: async (id) => {
       docs.docs = docs.docs.filter((d) => d.id !== id && !d.id.startsWith(`${id}/`));
       docs.folders = docs.folders.filter((f) => f.path !== id && !f.path.startsWith(`${id}/`));

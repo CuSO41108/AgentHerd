@@ -205,4 +205,46 @@ describe("documents (ADR 0108)", () => {
     expect(text).toContain("结论");
     expect(text).toContain('"type":"file","path":"/x/a/index.md"');
   });
+
+  it("saves the owner's edits, keeps the rest of the YAML, and refuses when the file changed", () => {
+    const { docs, home } = setup();
+    const root = join(home, "docs");
+    docs.start();
+    try {
+      mkdirSync(join(root, "a"), { recursive: true });
+      writeFileSync(
+        join(root, "a", "index.md"),
+        "---\ntitle: 旧标题\nby: 主管\ntags: [x]\n---\n\n旧正文\n",
+      );
+      const before = docs.doc("a");
+      const saved = docs.save("a", {
+        title: "新标题",
+        summary: "新结论",
+        body: "## 一\n\n新正文\n\n\n",
+        since: before.updated,
+      });
+      expect(saved.title).toBe("新标题");
+      expect(saved.summary).toBe("新结论");
+      expect(saved.meta.tags).toEqual(["x"]);
+      expect(saved.by).toBe("主管");
+      const text = readFileSync(join(root, "a", "index.md"), "utf8");
+      expect(text.endsWith("## 一\n\n新正文\n")).toBe(true);
+      expect(log(root)[0]).toBe("编辑「新标题」");
+      expect(() =>
+        docs.save("a", { title: "x", summary: "", body: "y", since: before.updated }),
+      ).toThrow(/被改过了/);
+      const cleared = docs.save("a", {
+        title: "新标题",
+        summary: " ",
+        body: "y",
+        since: saved.updated,
+      });
+      expect(cleared.summary).toBeUndefined();
+      expect(() =>
+        docs.save("a", { title: " ", summary: "", body: "y", since: cleared.updated }),
+      ).toThrow(/标题不能是空的/);
+    } finally {
+      docs.stop();
+    }
+  });
 });

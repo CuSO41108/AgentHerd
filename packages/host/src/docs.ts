@@ -23,7 +23,15 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import type { AppToolInfo, AppTools, McpTool } from "@agentherd/core";
 import { checkHerdUi, herdUiFence } from "@agentherd/protocol/herd-ui";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
-import type { DocEntry, DocFolder, DocMeta, DocProblem, DocsTree, DocView } from "./api.ts";
+import type {
+  DocEdit,
+  DocEntry,
+  DocFolder,
+  DocMeta,
+  DocProblem,
+  DocsTree,
+  DocView,
+} from "./api.ts";
 
 export type { DocEntry, DocFolder, DocMeta, DocProblem, DocsTree, DocView };
 
@@ -333,6 +341,30 @@ export class Docs {
       problems: docProblems(text, base),
       versions: this.versionsOf(id),
     };
+  }
+
+  /**
+   * Writes what the owner changed on the page (ADR 0108): the title and conclusion into the
+   * YAML, the body as it is. Everything else in the YAML stays. Refuses when the file changed
+   * after `since` (an agent wrote meanwhile), so nothing it wrote is lost.
+   */
+  save(id: string, change: DocEdit): DocView {
+    const file = this.file(id);
+    const now = statSync(file).mtime.toISOString();
+    if (change.since !== now) throw new Error("文档在你编辑的时候被改过了，先看看新的内容再改");
+    const title = change.title.trim();
+    if (title === "") throw new Error("标题不能是空的");
+    const split = splitDoc(readFileSync(file, "utf8"));
+    const meta: Record<string, unknown> = { ...split.meta, title };
+    const summary = change.summary.trim();
+    if (summary === "") delete meta.summary;
+    else meta.summary = summary;
+    const body = change.body.replace(/\s+$/, "");
+    this.write(
+      () => writeFileSync(file, `---\n${stringifyYaml(meta)}---\n\n${body}\n`),
+      `编辑「${title}」`,
+    );
+    return this.doc(id);
   }
 
   check(id: string): DocProblem[] {

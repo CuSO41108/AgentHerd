@@ -1129,6 +1129,16 @@ export interface DocProblem {
   text: string;
 }
 
+/** What the owner changed in an article on the 文档 page (ADR 0108). */
+export interface DocEdit {
+  title: string;
+  summary: string;
+  /** The Markdown body, without the YAML. */
+  body: string;
+  /** `updated` of the article when editing began; the save is refused if the file changed since. */
+  since: string;
+}
+
 export interface DocView extends DocEntry {
   meta: DocMeta;
   /** The Markdown after the YAML. */
@@ -1317,6 +1327,8 @@ export interface HostApi {
   createDocFolder(parent: string, name: string): DocChange;
   renameDoc(id: string, name: string): DocChange;
   moveDoc(id: string, folder: string): DocChange;
+  /** Saves what the owner changed on the 文档 page (ADR 0108). */
+  saveDoc(id: string, change: DocEdit): DocView;
   removeDoc(id: string): DocsTree;
   pinDoc(id: string, on: boolean): DocsTree;
 }
@@ -1442,6 +1454,7 @@ export const HOST_METHODS: readonly HostMethod[] = [
   "createDocFolder",
   "renameDoc",
   "moveDoc",
+  "saveDoc",
   "removeDoc",
   "pinDoc",
 ];

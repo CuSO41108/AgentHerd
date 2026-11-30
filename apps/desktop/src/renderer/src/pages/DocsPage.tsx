@@ -4,16 +4,16 @@ import type { DocEntry, DocsTree, DocView } from "@agentherd/host/api";
 import {
   ChevronDown,
   ChevronRight,
-  FilePlus,
   FileText,
   Folder,
   FolderOpen,
-  FolderPlus,
   MoreHorizontal,
   Pin,
+  Plus,
   Search,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DocEditor } from "../components/DocEditor";
 import { DocReader } from "../components/DocReader";
 import { Modal } from "../components/Modal";
 import { Button, inputClass } from "../components/ui";
@@ -41,7 +41,7 @@ function keep(key: string, value: unknown): void {
   }
 }
 
-type Menu = { id: string; kind: "doc" | "folder"; x: number; y: number };
+type Menu = { id: string; kind: "doc" | "folder" | "new"; x: number; y: number };
 type Ask =
   | { kind: "new-doc"; folder: string }
   | { kind: "new-folder"; parent: string }
@@ -100,6 +100,10 @@ export function DocsPage() {
   );
   const [open, setOpen] = useState<Set<string>>(() => new Set(saved<string[]>(OPEN_KEY, [])));
   const [doc, setDoc] = useState<DocView | undefined>(undefined);
+  // The article being edited, as it was when editing began (its stamp guards the save).
+  const [editing, setEditing] = useState<DocView | undefined>(undefined);
+  // A new article opens in the editor once it is read.
+  const editNext = useRef<string | undefined>(undefined);
   const [query, setQuery] = useState("");
   const [menu, setMenu] = useState<Menu | undefined>(undefined);
   const [ask, setAsk] = useState<Ask | undefined>(undefined);
@@ -138,7 +142,12 @@ export function DocsPage() {
     }
     let live = true;
     void call((h) => h.doc(current)).then((d) => {
-      if (live) setDoc(d);
+      if (!live) return;
+      setDoc(d);
+      if (d !== undefined && editNext.current === d.id) {
+        editNext.current = undefined;
+        setEditing(d);
+      }
     });
     return () => {
       live = false;
@@ -200,6 +209,7 @@ export function DocsPage() {
       case "new-doc": {
         const r = await call((h) => h.createDoc(a.folder, name ?? ""));
         if (r !== undefined) {
+          editNext.current = r.id;
           apply(r.tree);
           select(r.id);
         }
@@ -292,6 +302,18 @@ export function DocsPage() {
           <button
             type="button"
             className="ah-docs-act"
+            aria-label="在这里新建文档"
+            title="在这里新建文档"
+            onClick={(e) => {
+              e.stopPropagation();
+              setAsk({ kind: "new-doc", folder: f.path });
+            }}
+          >
+            <Plus size={14} />
+          </button>
+          <button
+            type="button"
+            className="ah-docs-act"
             aria-label="更多"
             onClick={(e) => showMenu(e, f.path, "folder")}
           >
@@ -316,24 +338,6 @@ export function DocsPage() {
       <aside className="ah-docs-side">
         <div className="ah-docs-head">
           <b>文档</b>
-          <div>
-            <button
-              type="button"
-              aria-label="新建文档"
-              title="新建文档"
-              onClick={() => setAsk({ kind: "new-doc", folder: entry?.folder ?? "" })}
-            >
-              <FilePlus size={15} />
-            </button>
-            <button
-              type="button"
-              aria-label="新建文件夹"
-              title="新建文件夹"
-              onClick={() => setAsk({ kind: "new-folder", parent: "" })}
-            >
-              <FolderPlus size={15} />
-            </button>
-          </div>
         </div>
         <label className="ah-docs-search">
           <Search size={13} />
@@ -345,6 +349,18 @@ export function DocsPage() {
           />
           <kbd>⌘K</kbd>
         </label>
+        <button
+          type="button"
+          className="ah-docs-new"
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            e.stopPropagation();
+            setMenu({ id: entry?.folder ?? "", kind: "new", x: r.left, y: r.bottom + 4 });
+          }}
+        >
+          <Plus size={14} />
+          新建
+        </button>
         <div className="ah-docs-list">
           {query.trim() !== "" ? (
             <>
@@ -375,12 +391,25 @@ export function DocsPage() {
         )}
       </aside>
       <section className="ah-docs-main">
-        {doc !== undefined && tree !== undefined ? (
+        {editing !== undefined && tree !== undefined && editing.id === doc?.id ? (
+          <DocEditor
+            key={editing.id}
+            doc={editing}
+            root={tree.root}
+            onSaved={(next) => {
+              setDoc(next);
+              setEditing(undefined);
+              void call((h) => h.docs()).then(apply);
+            }}
+            onCancel={() => setEditing(undefined)}
+          />
+        ) : doc !== undefined && tree !== undefined ? (
           <DocReader
             doc={doc}
             root={tree.root}
             onOpenDoc={select}
             onPin={(on) => void pin(doc.id, on)}
+            onEdit={() => setEditing(doc)}
           />
         ) : (
           <div className="ah-docs-blank">
@@ -392,7 +421,18 @@ export function DocsPage() {
           </div>
         )}
       </section>
-      {menu !== undefined && (
+      {menu?.kind === "new" && (
+        <div className="ah-docs-menu" style={{ left: menu.x, top: menu.y }}>
+          <button type="button" onClick={() => setAsk({ kind: "new-doc", folder: menu.id })}>
+            新建文档
+            {menu.id === "" ? "" : `（放在「${menu.id.slice(menu.id.lastIndexOf("/") + 1)}」里）`}
+          </button>
+          <button type="button" onClick={() => setAsk({ kind: "new-folder", parent: "" })}>
+            新建文件夹
+          </button>
+        </div>
+      )}
+      {menu !== undefined && menu.kind !== "new" && (
         <div className="ah-docs-menu" style={{ left: menu.x, top: menu.y }}>
           <button type="button" onClick={() => setAsk({ kind: "new-doc", folder: menuFolder })}>
             新建文档

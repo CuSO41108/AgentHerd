@@ -2,7 +2,7 @@
 // Pictures and HTML files beside it are read by main; HTML runs in a sandboxed frame.
 
 import type { DocView } from "@agentherd/host/api";
-import { Check, Copy, FolderOpen, Pin, PinOff, TriangleAlert } from "lucide-react";
+import { Check, Copy, FolderOpen, PenLine, Pin, PinOff, TriangleAlert } from "lucide-react";
 import {
   Children,
   type ComponentProps,
@@ -259,11 +259,13 @@ export function DocReader({
   root,
   onOpenDoc,
   onPin,
+  onEdit,
 }: {
   doc: DocView;
   root: string;
   onOpenDoc(id: string): void;
   onPin(on: boolean): void;
+  onEdit?(): void;
 }) {
   const scroll = useRef<HTMLDivElement>(null);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
@@ -292,6 +294,12 @@ export function DocReader({
           <b>{doc.title}</b>
         </div>
         <div className="ah-doc-tools">
+          {onEdit !== undefined && (
+            <button type="button" className="primary" onClick={onEdit}>
+              <PenLine size={14} />
+              编辑
+            </button>
+          )}
           <button type="button" onClick={() => onPin(!doc.pinned)}>
             {doc.pinned ? <PinOff size={14} /> : <Pin size={14} />}
             {doc.pinned ? "取消置顶" : "置顶"}

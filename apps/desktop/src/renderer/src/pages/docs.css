@@ -70,6 +70,20 @@
   border-radius: 4px;
   padding: 0 4px;
 }
+.ah-docs-new {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 2px 4px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  font-size: 13px;
+  color: var(--color-ink-2);
+}
+.ah-docs-new:hover {
+  background: var(--color-hover);
+  color: var(--color-ink);
+}
 .ah-docs-list {
   flex: 1;
   min-height: 0;
@@ -646,4 +660,104 @@
   .ah-doc-toc {
     display: none;
   }
+}
+
+/* ---------------------------------------------------------------- editing */
+
+.ah-doc-tools button.primary {
+  background: var(--color-accent);
+  color: #fff;
+}
+.ah-doc-tools button.primary:hover {
+  background: var(--color-accent-hover);
+  color: #fff;
+}
+.ah-doc-tools button.primary:disabled {
+  opacity: 0.45;
+}
+.ah-doc-tools kbd {
+  font: 11px inherit;
+  opacity: 0.75;
+}
+.ah-doc-editing {
+  margin-left: 10px;
+  font-size: 12px;
+  color: var(--color-ink-muted);
+}
+.ah-doc-edit-error {
+  margin-bottom: 14px;
+  padding: 9px 13px;
+  border-radius: 9px;
+  background: var(--color-danger-soft);
+  color: var(--color-danger-text);
+  font-size: 13px;
+}
+.ah-doc-title-input {
+  display: block;
+  width: 100%;
+  resize: none;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--color-ink);
+  font-family: inherit;
+  overflow: hidden;
+}
+.ah-doc-summary-edit textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  line-height: 1.7;
+}
+
+/* Crepe, dressed as the reader: same fonts, sizes and colours. */
+.ah-doc-editor .milkdown {
+  --crepe-color-background: transparent;
+  --crepe-color-on-background: var(--color-ink);
+  --crepe-color-surface: var(--color-control);
+  --crepe-color-surface-low: var(--color-inset);
+  --crepe-color-on-surface: var(--color-ink);
+  --crepe-color-on-surface-variant: var(--color-ink-2);
+  --crepe-color-outline: var(--color-line-strong);
+  --crepe-color-primary: var(--color-accent);
+  --crepe-color-secondary: var(--color-accent-soft);
+  --crepe-color-on-secondary: var(--color-ink);
+  --crepe-color-inverse: var(--color-surface-raised);
+  --crepe-color-on-inverse: var(--color-ink);
+  --crepe-color-inline-code: var(--color-danger-text);
+  --crepe-color-error: var(--color-danger-text);
+  --crepe-color-hover: var(--color-hover);
+  --crepe-color-selected: var(--color-selected);
+  --crepe-color-inline-area: var(--color-control);
+  --crepe-base-font-size: 15.5px;
+  --crepe-font-title: inherit;
+  --crepe-font-default: inherit;
+  --crepe-font-code: "SF Mono", Menlo, monospace;
+  --crepe-shadow-1: 0 2px 10px rgba(0, 0, 0, 0.12);
+  --crepe-shadow-2: 0 8px 28px rgba(0, 0, 0, 0.16);
+}
+.ah-doc-editor .milkdown .ProseMirror {
+  padding: 8px 0 120px;
+  line-height: 1.78;
+  outline: none;
+}
+.ah-doc-editor .milkdown .ProseMirror h1,
+.ah-doc-editor .milkdown .ProseMirror h2 {
+  margin: 34px 0 10px;
+  font-size: 23px;
+  line-height: 1.35;
+  font-weight: 650;
+}
+.ah-doc-editor .milkdown .ProseMirror h3 {
+  margin: 26px 0 6px;
+  font-size: 18px;
+  font-weight: 650;
+}
+.ah-doc-editor .milkdown .ProseMirror p {
+  margin: 8px 0;
 }
