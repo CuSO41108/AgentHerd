@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import react from "@vitejs/plugin-react";
 import { build } from "vite";
 import { expect, it } from "vitest";
-import { runSearchFixture, SearchFixtureStillRunning } from "./search-fixture.js";
+import { removeFixtureDir, runSearchFixture, SearchFixtureStillRunning } from "./search-fixture.js";
 
 it("opens Tasks and Cards from the visible controls on either dock edge, for every grip art", async () => {
   const fixture = join(import.meta.dirname, "fixtures/pet-dock");
@@ -39,6 +39,6 @@ it("opens Tasks and Cards from the visible controls on either dock edge, for eve
     }
     throw error;
   } finally {
-    if (safeToRemove) rmSync(out, { recursive: true, force: true });
+    if (safeToRemove) removeFixtureDir(out);
   }
 }, 90_000);

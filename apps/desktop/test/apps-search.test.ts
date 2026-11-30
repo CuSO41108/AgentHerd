@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import react from "@vitejs/plugin-react";
 import { build } from "vite";
 import { expect, it } from "vitest";
-import { runSearchFixture, SearchFixtureStillRunning } from "./search-fixture.js";
+import { removeFixtureDir, runSearchFixture, SearchFixtureStillRunning } from "./search-fixture.js";
 
 it("keeps only matching apps while typing, after a late reply, and after an app event", async () => {
   const out = mkdtempSync(join(tmpdir(), "agentherd-search-"));
@@ -79,6 +79,6 @@ it("keeps only matching apps while typing, after a late reply, and after an app 
     }
     throw error;
   } finally {
-    if (safeToRemove) rmSync(out, { recursive: true, force: true });
+    if (safeToRemove) removeFixtureDir(out);
   }
 }, 90_000);

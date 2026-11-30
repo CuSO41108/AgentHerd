@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { rmSync } from "node:fs";
 
 const RESULT = "SEARCH_RESULT ";
 const QUIT_GRACE_MS = 1_000;
@@ -7,6 +8,20 @@ const MAX_OUTPUT = 1024 * 1024;
 
 // The caller must not remove the page while the child might still be using it.
 export class SearchFixtureStillRunning extends Error {}
+
+const REMOVE_RETRIES = 10;
+const REMOVE_RETRY_DELAY_MS = 100;
+
+// Helpers spawned by the page can still be flushing it after the fixture exits; on macOS that
+// race surfaces as ENOTEMPTY from a plain recursive rm, so let Node retry the removal.
+export function removeFixtureDir(dir: string): void {
+  rmSync(dir, {
+    recursive: true,
+    force: true,
+    maxRetries: REMOVE_RETRIES,
+    retryDelay: REMOVE_RETRY_DELAY_MS,
+  });
+}
 
 export function runSearchFixture(
   executable: string,
