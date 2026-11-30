@@ -169,7 +169,9 @@ export function DocEditor({
           {doc.folder === "" ? "文档" : doc.folder.split("/").join(" / ")}
           <span>/</span>
           <b>{draft.title || "未命名"}</b>
-          <span className="ah-doc-editing">编辑中{changed ? " · 没保存" : ""}</span>
+          <span className={`ah-doc-editing${changed ? " dirty" : ""}`}>
+            {changed ? "编辑中 · 有改动没保存" : "编辑中"}
+          </span>
         </div>
         <div className="ah-doc-tools">
           <button type="button" onClick={cancel}>

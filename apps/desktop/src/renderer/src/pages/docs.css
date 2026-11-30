@@ -302,6 +302,8 @@
   justify-content: center;
 }
 .ah-doc {
+  align-self: flex-start;
+  flex-shrink: 0;
   width: 100%;
   max-width: 820px;
   padding: 48px 52px 120px;
@@ -760,4 +762,69 @@
 }
 .ah-doc-editor .milkdown .ProseMirror p {
   margin: 8px 0;
+}
+
+/* Editing should feel like editing: a sheet to write on, a visible caret and selection,
+   the block under the mouse lit, and handles and toolbar in full colour. */
+.ah-doc-editor {
+  margin-top: 18px;
+  margin-bottom: 40px;
+  padding: 36px 48px 8px;
+  border: 1px solid var(--color-line);
+  border-radius: 14px;
+  background: var(--color-surface-raised);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+.ah-doc-editor .milkdown {
+  --crepe-color-outline: var(--color-ink-muted);
+  --crepe-color-selected: var(--color-accent-soft);
+  --crepe-color-hover: var(--color-hover);
+}
+.ah-doc-editor .milkdown .ProseMirror {
+  caret-color: var(--color-accent);
+}
+.ah-doc-editor ::selection {
+  background: color-mix(in srgb, var(--color-accent) 35%, transparent);
+}
+.ah-doc-editor .milkdown .ProseMirror > *:hover {
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-hover) 70%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-hover) 70%, transparent);
+}
+.ah-doc-editor .milkdown .milkdown-toolbar,
+.ah-doc-editor .milkdown .milkdown-slash-menu {
+  border: 1px solid var(--color-line);
+}
+.ah-doc-editor .milkdown .milkdown-toolbar .toolbar-item svg {
+  color: var(--color-ink-2);
+  fill: var(--color-ink-2);
+}
+.ah-doc-editor .ah-doc-title-input:focus,
+.ah-doc-editor .ah-doc-summary-edit:focus-within {
+  border-radius: 8px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 40%, transparent);
+}
+.ah-doc-editor .ah-doc-title-input::placeholder,
+.ah-doc-editor .ah-doc-summary-edit textarea::placeholder {
+  color: var(--color-ink-muted);
+}
+.ah-doc-editing {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+}
+.ah-doc-editing.dirty {
+  background: var(--color-warning-soft);
+  color: var(--color-warning-text);
+}
+.ah-doc-editor .milkdown .ProseMirror pre {
+  padding: 12px 16px;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  background: var(--color-inset);
+}
+.ah-doc-editor .milkdown .ProseMirror pre code {
+  color: var(--color-ink);
+  background: transparent;
 }

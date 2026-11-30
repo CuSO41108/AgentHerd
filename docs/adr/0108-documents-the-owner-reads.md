@@ -93,6 +93,12 @@ Markdown, keeps the rest of the YAML and commits 「编辑「title」」. A save
 changed after editing began (an agent wrote meanwhile), so nothing it wrote is lost. ⌘S saves,
 Esc or 取消 discards after asking. A new article opens in the editor.
 
+The first editor looked just like the reader, and the owner said editing did not feel like
+editing (「这里编辑手感都不变的啊。。。，正常编辑器不都是会变化的」). While editing, the article sits
+on a raised sheet, the block under the mouse is lit, the caret and selection are in the accent
+colour, the selection toolbar and block handles are drawn in full colour, and the top bar shows
+「编辑中」, or 「编辑中 · 有改动没保存」 once something changed.
+
 The two icons for new articles and folders beside the 文档 heading looked out of place
 (「为什么要放在这，感觉很奇怪」); there is one 「新建」 button under the search instead, and a folder
 row shows a 「+」 for a new article inside it.
