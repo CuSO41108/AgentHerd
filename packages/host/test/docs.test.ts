@@ -3,7 +3,16 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { DOCS_CHECK_TOOL, Docs, docMeta, docProblems, safeName, splitDoc } from "../src/docs.ts";
+import type { DocEntry } from "../src/api.ts";
+import {
+  DOCS_CHECK_TOOL,
+  Docs,
+  docMeta,
+  docProblems,
+  docReadyText,
+  safeName,
+  splitDoc,
+} from "../src/docs.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -142,5 +151,58 @@ describe("documents (ADR 0108)", () => {
     await expect(tools.call(DOCS_CHECK_TOOL, { path: "/etc/hosts" })).rejects.toThrow(/not inside/);
     expect(s.docs.note()).toContain(DOCS_CHECK_TOOL);
     expect(existsSync(join(s.home, "docs", ".git"))).toBe(true);
+  });
+
+  it("tells once when an agent finishes an article, not for drafts or the owner's own changes", () => {
+    const home = mkdtempSync(join(tmpdir(), "ah-docs-"));
+    dirs.push(home);
+    const told: string[] = [];
+    const root = join(home, "docs");
+    mkdirSync(join(root, "旧的"), { recursive: true });
+    writeFileSync(join(root, "旧的", "index.md"), "---\ntitle: 旧的\nby: 主管\n---\n正文");
+    const docs = new Docs({
+      home,
+      pinned: () => [],
+      setPinned: () => undefined,
+      finished: (list) => told.push(...list.map((d) => d.title)),
+    });
+    docs.start();
+    try {
+      const dir = join(root, "调研", "新文章");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "index.md"),
+        "---\ntitle: 新文章\nby: 主管\nstatus: draft\n---\n还在写",
+      );
+      docs.tellFinished();
+      expect(told).toEqual([]);
+      writeFileSync(
+        join(dir, "index.md"),
+        "---\ntitle: 新文章\nby: 主管\nsummary: 结论在这\n---\n写完了",
+      );
+      docs.tellFinished();
+      docs.tellFinished();
+      expect(told).toEqual(["新文章"]);
+      const id = docs.createDoc("", "我自己的");
+      docs.rename("调研/新文章", "改个名");
+      docs.tellFinished();
+      expect(told).toEqual(["新文章"]);
+      expect(docs.pathOf(id)).toBe(join(root, "我自己的", "index.md"));
+    } finally {
+      docs.stop();
+    }
+    const entry: DocEntry = {
+      id: "a",
+      folder: "",
+      title: "清单",
+      summary: "结论",
+      updated: "",
+      draft: false,
+      pinned: false,
+    };
+    const text = docReadyText(entry, "/x/a/index.md");
+    expect(text).toContain("📄 文档写好了：「清单」");
+    expect(text).toContain("结论");
+    expect(text).toContain('"type":"file","path":"/x/a/index.md"');
   });
 });

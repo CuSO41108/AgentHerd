@@ -21,7 +21,7 @@ import {
 } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { AppToolInfo, AppTools, McpTool } from "@agentherd/core";
-import { checkHerdUi } from "@agentherd/protocol/herd-ui";
+import { checkHerdUi, herdUiFence } from "@agentherd/protocol/herd-ui";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import type { DocEntry, DocFolder, DocMeta, DocProblem, DocsTree, DocView } from "./api.ts";
 
@@ -40,6 +40,11 @@ export interface DocsOptions {
   pinned(): string[];
   setPinned(ids: string[]): void;
   changed?(): void;
+  /**
+   * Articles agents finished since the last look: written outside the page, not a draft,
+   * not seen finished before. Articles already there when the host starts are not told.
+   */
+  finished?(docs: DocEntry[]): void;
   log?(line: string): void;
   now?(): Date;
   /** Git runner, for tests. Returns stdout; throws when git fails or is missing. */
@@ -207,6 +212,7 @@ export class Docs {
   private watcher: FSWatcher | undefined;
   private settle: NodeJS.Timeout | undefined;
   private quiet = false;
+  private told: Set<string> | undefined;
 
   constructor(opts: DocsOptions) {
     this.opts = opts;
@@ -217,6 +223,7 @@ export class Docs {
   /** Makes the folder and its repository, then commits whatever agents write into it. */
   start(): void {
     this.ensure();
+    this.told ??= new Set(this.finishedIds());
     if (this.watcher !== undefined) return;
     try {
       this.watcher = watch(this.root, { recursive: true }, (_event, file) => {
@@ -226,11 +233,37 @@ export class Docs {
         this.settle = setTimeout(() => {
           this.commit("更新文档");
           this.opts.changed?.();
+          this.tellFinished();
         }, DOCS_SETTLE_MS);
       });
     } catch (err) {
       this.opts.log?.(`[docs] cannot watch ${this.root}: ${(err as Error).message}`);
     }
+  }
+
+  /** The Markdown file of an article. */
+  pathOf(id: string): string {
+    return this.file(id);
+  }
+
+  /** Ids of articles that are written and not drafts. */
+  private finishedIds(): string[] {
+    try {
+      return this.tree()
+        .docs.filter((d) => !d.draft)
+        .map((d) => d.id);
+    } catch {
+      return [];
+    }
+  }
+
+  /** Tells about articles finished since the last look (ADR 0108). */
+  tellFinished(): void {
+    if (this.told === undefined || this.opts.finished === undefined) return;
+    const fresh = this.tree().docs.filter((d) => !d.draft && !this.told?.has(d.id));
+    for (const d of fresh) this.told.add(d.id);
+    const byAgents = fresh.filter((d) => d.by !== "你");
+    if (byAgents.length > 0) this.opts.finished(byAgents);
   }
 
   stop(): void {
@@ -547,6 +580,8 @@ export class Docs {
         this.quiet = false;
       }, 200);
     }
+    // A rename or move is not a new article: what is finished now counts as told.
+    if (this.told !== undefined) for (const id of this.finishedIds()) this.told.add(id);
     this.opts.changed?.();
   }
 
@@ -583,6 +618,22 @@ export class Docs {
   private run(args: string[]): string {
     return this.git(args, this.root);
   }
+}
+
+/**
+ * What the owner is told when an agent finished an article (ADR 0108): its title and
+ * conclusion, and the file as a herd-ui file item, so the pet shows an 打开 button.
+ */
+export function docReadyText(doc: DocEntry, path: string): string {
+  const lines = [`📄 文档写好了：「${doc.title}」`];
+  if (doc.summary !== undefined && doc.summary !== "") lines.push("", doc.summary);
+  lines.push(
+    "",
+    herdUiFence({
+      items: [{ type: "file", path, title: doc.title, desc: "在 App 的「文档」页也能看" }],
+    }),
+  );
+  return lines.join("\n");
 }
 
 function folderOf(id: string): string {

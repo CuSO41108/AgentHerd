@@ -582,6 +582,17 @@ export class Herd {
     await this.runner.letGo(taskId, this.texts.endedByOwner);
   }
 
+  /**
+   * Tells the owner something in the Herder's conversation, without a model call: the line
+   * is sent like any reply and kept with the Herder's lines, so the pet shows it too.
+   * Used by the host for a finished document (ADR 0108).
+   */
+  async tell(text: string, taskId?: string): Promise<void> {
+    this.store.addHerderTurn("herder", text, taskId);
+    this.opts.herderTurnAdded?.();
+    await say(this.ctx, text, undefined, undefined, taskId);
+  }
+
   /** Looks at the tasks that wait on the owner now (tests). */
   checkWaiting(): Promise<void> {
     return this.waits.check();

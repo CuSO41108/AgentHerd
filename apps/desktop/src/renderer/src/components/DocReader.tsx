@@ -15,7 +15,16 @@ import {
 } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { docTarget, embedHtml, readingText, slug, whenText } from "../docs";
+import {
+  type DocHeading,
+  docHeadings,
+  docTarget,
+  embedHtml,
+  highlight,
+  readingText,
+  slug,
+  whenText,
+} from "../docs";
 
 function useDark(): boolean {
   const query = "(prefers-color-scheme: dark)";
@@ -165,16 +174,83 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
       </figure>
     );
   }
+  return <PlainCode lang={lang} code={code} />;
+}
+
+/** A code block; in colour once shiki has drawn it, plain until then or when it cannot. */
+function PlainCode({ lang, code }: { lang: string; code: string }) {
+  const [html, setHtml] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    setHtml(undefined);
+    void highlight(code, lang).then((h) => {
+      if (live) setHtml(h);
+    });
+    return () => {
+      live = false;
+    };
+  }, [code, lang]);
   return (
     <div className="ah-doc-code">
       <div className="ah-doc-code-bar">
         <span>{lang === "" ? "文本" : lang}</span>
         <CopyButton text={code} />
       </div>
-      <pre>
-        <code>{code}</code>
-      </pre>
+      {html === undefined ? (
+        <pre>
+          <code>{code}</code>
+        </pre>
+      ) : (
+        // biome-ignore lint/security/noDangerouslySetInnerHtml: shiki escapes the code; only its own spans are HTML
+        <div className="ah-doc-shiki" dangerouslySetInnerHTML={{ __html: html }} />
+      )}
     </div>
+  );
+}
+
+/**
+ * The dashes on the right of an article, one per heading (wider for the top level). Hovering
+ * shows the headings; a click scrolls there; the heading in view is marked.
+ */
+function DocToc({ headings, scroll }: { headings: DocHeading[]; scroll: HTMLDivElement | null }) {
+  const [current, setCurrent] = useState<string | undefined>(headings[0]?.id);
+  useEffect(() => {
+    if (scroll === null) return;
+    const look = () => {
+      const top = scroll.getBoundingClientRect().top + 90;
+      let at = headings[0]?.id;
+      for (const h of headings) {
+        const el = document.getElementById(h.id);
+        if (el !== null && el.getBoundingClientRect().top <= top) at = h.id;
+      }
+      setCurrent(at);
+    };
+    look();
+    scroll.addEventListener("scroll", look, { passive: true });
+    return () => scroll.removeEventListener("scroll", look);
+  }, [scroll, headings]);
+  const go = (id: string) =>
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  return (
+    <nav className="ah-doc-toc" aria-label="目录">
+      <div className="ah-doc-toc-dashes">
+        {headings.map((h) => (
+          <span key={h.key} className={`l${h.level}${h.id === current ? " on" : ""}`} />
+        ))}
+      </div>
+      <div className="ah-doc-toc-list">
+        {headings.map((h) => (
+          <button
+            key={h.key}
+            type="button"
+            className={`l${h.level}${h.id === current ? " on" : ""}`}
+            onClick={() => go(h.id)}
+          >
+            {h.text}
+          </button>
+        ))}
+      </div>
+    </nav>
   );
 }
 
@@ -190,6 +266,8 @@ export function DocReader({
   onPin(on: boolean): void;
 }) {
   const scroll = useRef<HTMLDivElement>(null);
+  const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+  const headings = docHeadings(doc.body);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new article starts at its top
   useEffect(() => {
     scroll.current?.scrollTo({ top: 0 });
@@ -224,7 +302,14 @@ export function DocReader({
           <CopyButton text={doc.body} />
         </div>
       </div>
-      <div className="ah-doc-scroll" ref={scroll}>
+      {headings.length >= 3 && <DocToc headings={headings} scroll={scrollEl} />}
+      <div
+        className="ah-doc-scroll"
+        ref={(el) => {
+          scroll.current = el;
+          setScrollEl(el);
+        }}
+      >
         <article className="ah-doc">
           <h1 className="ah-doc-title">{doc.title}</h1>
           <div className="ah-doc-meta">

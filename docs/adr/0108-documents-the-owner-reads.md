@@ -38,7 +38,17 @@ out (「太丑了」).
 4. **The 文档 page reads; it does not edit.** Left: the library (search with ⌘K, 置顶, folders
    with counts, new document, new folder, and a ⋯ menu to rename, move, pin, show in Finder and
    delete). Right: the article, AFFiNE-like: big title, a line of who and when, tags, a blue
-   结论 box from `summary`, then the body. Markdown is drawn with react-markdown and remark-gfm.
+   结论 box from `summary`, then the body. Markdown is drawn with react-markdown and remark-gfm;
+   code is coloured by shiki, loaded the first time a code block is drawn and run with its
+   JavaScript regex engine (the page allows no WebAssembly). Articles with three or more
+   headings get a column of dashes on the right, one per heading; hovering shows the headings
+   and a click scrolls there.
+6. **When an agent finishes an article, the owner hears it.** Three seconds after agents stop
+   writing, an article that is not a draft and was not finished before is told in the
+   Herder's conversation without a model call: 「📄 文档写好了：「title」」, its conclusion, and
+   the file as a herd-ui `file` item, so the pet shows an 打开 button and Feishu shows the path.
+   Articles already there when the app starts, the owner's own, and renames or moves are not
+   told.
 5. **Files beside an article are read by main, only inside the docs folder.** The page cannot
    read the disk; main serves pictures (png, jpeg, gif, webp, svg as data URLs, at most 10 MB)
    and HTML files (at most 2 MB) whose real path is inside `~/.agentherd/docs`, and opens or
@@ -69,6 +79,7 @@ out (「太丑了」).
 ## Tests
 
 `packages/host/test/docs.test.ts` (front matter, problems with line numbers, folders, pins,
-rename, move, delete, commits, `DOCS_CHECK` only inside the folder),
-`apps/desktop/test/docs.test.ts` (library tree, link targets, times, main reads only inside the
-folder).
+rename, move, delete, commits, `DOCS_CHECK` only inside the folder, telling a finished article
+once), `packages/core/test/e2e/tell.e2e.test.ts` (the line reaches the owner and the Herder's lines),
+`apps/desktop/test/docs.test.ts` (library tree, link targets, headings, times, main reads only inside
+the folder).
