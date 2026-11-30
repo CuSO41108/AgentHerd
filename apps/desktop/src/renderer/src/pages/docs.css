@@ -381,18 +381,18 @@
   line-height: 1.78;
 }
 .ah-doc-body h2 {
-  margin: 34px 0 10px;
+  margin: 24px 0 4px;
   font-size: 23px;
   line-height: 1.35;
   font-weight: 650;
 }
 .ah-doc-body h3 {
-  margin: 26px 0 6px;
+  margin: 18px 0 2px;
   font-size: 18px;
   font-weight: 650;
 }
 .ah-doc-body h4 {
-  margin: 20px 0 4px;
+  margin: 14px 0 2px;
   font-size: 16px;
   font-weight: 650;
 }
@@ -750,18 +750,21 @@
 }
 .ah-doc-editor .milkdown .ProseMirror h1,
 .ah-doc-editor .milkdown .ProseMirror h2 {
-  margin: 34px 0 10px;
+  margin: 24px 0 4px;
+  padding: 0;
   font-size: 23px;
   line-height: 1.35;
   font-weight: 650;
 }
 .ah-doc-editor .milkdown .ProseMirror h3 {
-  margin: 26px 0 6px;
+  margin: 18px 0 2px;
+  padding: 0;
   font-size: 18px;
   font-weight: 650;
 }
 .ah-doc-editor .milkdown .ProseMirror p {
-  margin: 8px 0;
+  margin: 6px 0;
+  padding: 0;
 }
 
 /* Editing should feel like editing: a sheet to write on, a visible caret and selection,
@@ -827,4 +830,9 @@
 .ah-doc-editor .milkdown .ProseMirror pre code {
   color: var(--color-ink);
   background: transparent;
+}
+
+.ah-doc-body > :first-child,
+.ah-doc-body .ProseMirror > :first-child {
+  margin-top: 18px;
 }
