@@ -19,6 +19,7 @@ import { app, BrowserWindow, ipcMain, Menu, nativeTheme, powerSaveBlocker, shell
 import type { Notice, NoticeTab } from "../shared/pet-notify.ts";
 import { ApproveKey, type PetArm, shortcutLabel } from "../shared/pet-shortcuts.ts";
 import { isTheme, type Theme, themeFrom, themeText } from "../shared/theme.ts";
+import { docHtml, docPicture, insideDocs } from "./docs-files.ts";
 import { ensureHost, ownsHost, stopOwnedHost } from "./host-process.ts";
 import { MenuBar } from "./menu-bar.ts";
 import { Notifier } from "./notifier.ts";
@@ -177,6 +178,25 @@ function savedTheme(): Theme {
     return themeFrom(undefined);
   }
 }
+
+// 文档 (ADR 0108): main reads files beside an article, only inside the docs folder.
+const docsRoot = join(home, "docs");
+const fromMain = (e: { sender: Electron.WebContents }) =>
+  win !== undefined && e.sender === win.webContents;
+ipcMain.handle("docs:read-image", (e, path: unknown) =>
+  fromMain(e) ? docPicture(path, docsRoot) : undefined,
+);
+ipcMain.handle("docs:read-html", (e, path: unknown) =>
+  fromMain(e) ? docHtml(path, docsRoot) : undefined,
+);
+ipcMain.on("docs:reveal", (e, path: unknown) => {
+  const inside = fromMain(e) ? insideDocs(path, docsRoot) : undefined;
+  if (inside !== undefined) shell.showItemInFolder(inside);
+});
+ipcMain.on("docs:open", (e, path: unknown) => {
+  const inside = fromMain(e) ? insideDocs(path, docsRoot) : undefined;
+  if (inside !== undefined) void shell.openPath(inside);
+});
 
 ipcMain.handle("app:theme", () => nativeTheme.themeSource);
 ipcMain.handle("app:set-theme", (_e, theme: unknown) => {

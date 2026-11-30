@@ -76,6 +76,10 @@ import type {
   DanjuanTest,
   DanjuanView,
   DingTalkView,
+  DocChange,
+  DocProblem,
+  DocsTree,
+  DocView,
   FeedSource,
   FeedView,
   FoundServicesView,
@@ -150,6 +154,7 @@ import { Danjuan, type DanjuanBrowser } from "./danjuan.ts";
 import { DingTalkAccount } from "./dingtalk-account.ts";
 import { type DingTalkCliPort, dingtalkCli } from "./dingtalk-cli.ts";
 import { dingtalkCapabilities, dingtalkTools } from "./dingtalk-tools.ts";
+import { Docs } from "./docs.ts";
 import { LocalEmbedder } from "./embedder.ts";
 import { FEED_NAMES, Feeds } from "./feeds.ts";
 import { foldText, herderContextView, herderMessages } from "./herder-context-view.ts";
@@ -299,6 +304,8 @@ export class Host implements HostApi {
   private readonly petFeed: PetFeed;
   /** Installed plugins (ADR 0094). */
   private readonly pluginList: PluginStore;
+  /** Articles in ~/.agentherd/docs (ADR 0108). */
+  private readonly docList: Docs;
   private readonly wecomApps: WecomAccount;
   private readonly dingTalkAccount: DingTalkAccount | undefined;
   /** The Herder's guess at the owner's next message, and when it came (ADR 0084). */
@@ -362,6 +369,13 @@ export class Host implements HostApi {
       ...(opts.fetch === undefined ? {} : { fetchFn: opts.fetch }),
       ...(opts.pluginExtract === undefined ? {} : { extract: opts.pluginExtract }),
       ...(opts.pluginClient === undefined ? {} : { client: opts.pluginClient }),
+      log: (line) => this.log(line),
+    });
+    this.docList = new Docs({
+      home: opts.home,
+      pinned: () => this.config().docsPinned ?? [],
+      setPinned: (ids) => writeConfig(this.opts.home, { ...this.config(), docsPinned: ids }),
+      changed: () => this.emit({ topic: "docs", data: this.docList.tree() }),
       log: (line) => this.log(line),
     });
     this.wecomApps = new WecomAccount(opts.wecomCli ?? new WecomCli(join(opts.home, "wecom-cli")));
@@ -481,6 +495,50 @@ export class Host implements HostApi {
     return this.danjuanCli.logout();
   }
 
+  // ------------------------------------------------------------ documents (ADR 0108)
+
+  docs(): DocsTree {
+    return this.docList.tree();
+  }
+
+  doc(id: string): DocView {
+    return this.docList.doc(id);
+  }
+
+  checkDoc(id: string): DocProblem[] {
+    return this.docList.check(id);
+  }
+
+  createDoc(folder: string, title: string): DocChange {
+    const id = this.docList.createDoc(folder, title);
+    return { id, tree: this.docList.tree() };
+  }
+
+  createDocFolder(parent: string, name: string): DocChange {
+    const id = this.docList.createFolder(parent, name);
+    return { id, tree: this.docList.tree() };
+  }
+
+  renameDoc(id: string, name: string): DocChange {
+    const next = this.docList.rename(id, name);
+    return { id: next, tree: this.docList.tree() };
+  }
+
+  moveDoc(id: string, folder: string): DocChange {
+    const next = this.docList.move(id, folder);
+    return { id: next, tree: this.docList.tree() };
+  }
+
+  removeDoc(id: string): DocsTree {
+    this.docList.remove(id);
+    return this.docList.tree();
+  }
+
+  pinDoc(id: string, on: boolean): DocsTree {
+    this.docList.pin(id, on);
+    return this.docList.tree();
+  }
+
   /** What every new task is told about this Mac's tools (ADR 0059). */
   private toolNotes(): string[] {
     const notes: string[] = [];
@@ -492,6 +550,7 @@ export class Host implements HostApi {
     if (danjuan !== undefined) notes.push(danjuan);
     const plugins = this.pluginList.note();
     if (plugins !== undefined) notes.push(plugins);
+    notes.push(this.docList.note());
     const vault = this.config().obsidianVault;
     if (vault !== undefined && vault !== "") {
       notes.push(
@@ -788,6 +847,11 @@ export class Host implements HostApi {
     void this.appList.load();
     if (this.opts.mcpSocket !== undefined) void this.wecomApps.restore();
     this.socialList.start();
+    try {
+      this.docList.start();
+    } catch (err) {
+      this.log(`[docs] could not start: ${(err as Error).message}`);
+    }
     void this.westockCli.check();
     if (this.danjuanCli.enabled()) void this.danjuanCli.check();
     await this.restartHerd();
@@ -834,6 +898,7 @@ export class Host implements HostApi {
     this.westockCli.stop();
     this.danjuanCli.stop();
     this.pluginList.stopAll();
+    this.docList.stop();
     this.wecomApps.close();
     this.setupRun++;
     await this.dingTalkAccount?.stop();
@@ -941,6 +1006,7 @@ export class Host implements HostApi {
                 this.westockCli.tools(),
                 this.danjuanCli.tools(),
                 this.pluginList.tools(),
+                this.docList.tools(),
                 this.wecomApps.apps(),
                 this.dingTalkAccount === undefined
                   ? undefined

@@ -27,6 +27,7 @@ import type {
   DanjuanTest,
   DanjuanView,
   DingTalkView,
+  DocsTree,
   FeedView,
   FoundServicesView,
   HostEvent,
@@ -59,6 +60,8 @@ import {
   PLACEHOLDER_QR,
   providers,
   SAMPLE_SUBSCRIPTIONS,
+  sampleDoc,
+  sampleDocs,
   sampleFeeds,
   sampleHerderActivity,
   sampleHerderContext,
@@ -529,6 +532,7 @@ function installFakeBridge(): void {
     emit({ topic: "danjuan", data: structuredClone(danjuan) });
   };
   // 插件 (ADR 0094): one installed plugin and a small library.
+  const docs: DocsTree = sampleDocs();
   const pluginCatalog: PluginCatalogEntry[] = [
     {
       name: "context7",
@@ -1108,6 +1112,45 @@ function installFakeBridge(): void {
       }
       return [];
     },
+    docs: () => delay(structuredClone(docs)),
+    doc: (id) => delay(sampleDoc(docs, id)),
+    checkDoc: (id) => delay(sampleDoc(docs, id).problems),
+    createDoc: async (folder, title) => {
+      const id = folder === "" ? title : `${folder}/${title}`;
+      docs.docs.unshift({
+        id,
+        folder,
+        title,
+        by: "你",
+        updated: new Date().toISOString(),
+        draft: false,
+        pinned: false,
+      });
+      return delay({ id, tree: structuredClone(docs) });
+    },
+    createDocFolder: async (parent, name) => {
+      const id = parent === "" ? name : `${parent}/${name}`;
+      docs.folders.push({ path: id, name, count: 0 });
+      return delay({ id, tree: structuredClone(docs) });
+    },
+    renameDoc: async (id, name) => {
+      const d = docs.docs.find((x) => x.id === id);
+      if (d !== undefined) d.title = name;
+      return delay({ id, tree: structuredClone(docs) });
+    },
+    moveDoc: async (id) => delay({ id, tree: structuredClone(docs) }),
+    removeDoc: async (id) => {
+      docs.docs = docs.docs.filter((d) => d.id !== id && !d.id.startsWith(`${id}/`));
+      docs.folders = docs.folders.filter((f) => f.path !== id && !f.path.startsWith(`${id}/`));
+      return delay(structuredClone(docs));
+    },
+    pinDoc: async (id, on) => {
+      docs.pinned = on
+        ? [...docs.pinned.filter((p) => p !== id), id]
+        : docs.pinned.filter((p) => p !== id);
+      for (const d of docs.docs) d.pinned = docs.pinned.includes(d.id);
+      return delay(structuredClone(docs));
+    },
     pluginCatalog: () => delay(structuredClone(pluginCatalog)),
     plugins: () => delay(structuredClone(plugins)),
     previewPlugin: async (source) => {
@@ -1642,6 +1685,12 @@ function installFakeBridge(): void {
       state: async () => ({ talk: "ok", approve: "ok" }),
       onState: () => () => {},
       pause: () => {},
+    },
+    docs: {
+      readImage: async () => undefined,
+      readHtml: async () => undefined,
+      reveal: () => {},
+      open: () => {},
     },
     // The browser cannot change prefers-color-scheme; the choice is only kept here.
     theme: {

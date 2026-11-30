@@ -41,6 +41,8 @@ export interface CliConfig {
   socials?: Partial<Record<"xiaohongshu" | "zhihu", import("./socials.ts").SocialConfig>>;
   /** News sources turned off in 应用连接 (ADR 0059); all are on unless listed. */
   feedsOff?: ("github-trending" | "hacker-news" | "arxiv")[];
+  /** Documents pinned on the 文档 page, in pin order (ADR 0108). */
+  docsPinned?: string[];
   /** Turn off built-in Tencent WeStock live quotes in 应用连接 (ADR 0076); on unless true. */
   westockOff?: boolean;
   /** 雪球基金 (Danjuan Funds) local browser session settings (ADR 0077). */

@@ -1,0 +1,517 @@
+// 文档 (ADR 0108): the library of articles the Herder and tasks wrote, and the one being read.
+
+import type { DocEntry, DocsTree, DocView } from "@agentherd/host/api";
+import {
+  ChevronDown,
+  ChevronRight,
+  FilePlus,
+  FileText,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  MoreHorizontal,
+  Pin,
+  Search,
+} from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DocReader } from "../components/DocReader";
+import { Modal } from "../components/Modal";
+import { Button, inputClass } from "../components/ui";
+import { type FolderNode, foldersOf, libraryTree, searchDocs } from "../docs";
+import { call, useApp } from "../store";
+import "./docs.css";
+
+const OPEN_KEY = "agentherd.docs.open";
+const LAST_KEY = "agentherd.docs.last";
+
+function saved<T>(key: string, fallback: T): T {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw === null ? fallback : (JSON.parse(raw) as T);
+  } catch {
+    return fallback;
+  }
+}
+
+function keep(key: string, value: unknown): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Private storage off: nothing is remembered.
+  }
+}
+
+type Menu = { id: string; kind: "doc" | "folder"; x: number; y: number };
+type Ask =
+  | { kind: "new-doc"; folder: string }
+  | { kind: "new-folder"; parent: string }
+  | { kind: "rename"; id: string; name: string; folder: boolean }
+  | { kind: "move"; id: string; title: string }
+  | { kind: "remove"; id: string; title: string; folder: boolean };
+
+function NameDialog({
+  title,
+  start,
+  action,
+  onClose,
+  onDone,
+}: {
+  title: string;
+  start: string;
+  action: string;
+  onClose(): void;
+  onDone(name: string): void;
+}) {
+  const [name, setName] = useState(start);
+  return (
+    <Modal
+      title={title}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>取消</Button>
+          <Button
+            variant="primary"
+            disabled={name.trim() === ""}
+            onClick={() => onDone(name.trim())}
+          >
+            {action}
+          </Button>
+        </>
+      }
+    >
+      <input
+        autoFocus
+        className={`${inputClass} w-full`}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && name.trim() !== "") onDone(name.trim());
+        }}
+      />
+    </Modal>
+  );
+}
+
+export function DocsPage() {
+  const tree = useApp((s) => s.docs);
+  const [selected, setSelected] = useState<string | undefined>(() =>
+    saved<string | undefined>(LAST_KEY, undefined),
+  );
+  const [open, setOpen] = useState<Set<string>>(() => new Set(saved<string[]>(OPEN_KEY, [])));
+  const [doc, setDoc] = useState<DocView | undefined>(undefined);
+  const [query, setQuery] = useState("");
+  const [menu, setMenu] = useState<Menu | undefined>(undefined);
+  const [ask, setAsk] = useState<Ask | undefined>(undefined);
+  const search = useRef<HTMLInputElement>(null);
+
+  const apply = useCallback((next: DocsTree | undefined) => {
+    if (next !== undefined) useApp.setState({ docs: next });
+  }, []);
+
+  useEffect(() => {
+    void call((h) => h.docs()).then(apply);
+  }, [apply]);
+
+  const select = useCallback((id: string | undefined) => {
+    setSelected(id);
+    keep(LAST_KEY, id);
+    if (id === undefined) return;
+    setOpen((was) => {
+      const next = new Set([...was, ...foldersOf(id)]);
+      keep(OPEN_KEY, [...next]);
+      return next;
+    });
+  }, []);
+
+  // The pet or a card asked to show a document.
+  useEffect(() => window.agentherd.docs?.onOpen?.((id) => select(id)), [select]);
+
+  const entry = tree?.docs.find((d) => d.id === selected);
+  const current = selected !== undefined && entry !== undefined ? selected : tree?.docs[0]?.id;
+  const stamp = tree?.docs.find((d) => d.id === current)?.updated;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a changed file (its stamp) reloads the article
+  useEffect(() => {
+    if (current === undefined) {
+      setDoc(undefined);
+      return;
+    }
+    let live = true;
+    void call((h) => h.doc(current)).then((d) => {
+      if (live) setDoc(d);
+    });
+    return () => {
+      live = false;
+    };
+  }, [current, stamp]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        search.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    if (menu === undefined) return;
+    const close = () => setMenu(undefined);
+    window.addEventListener("click", close);
+    return () => window.removeEventListener("click", close);
+  }, [menu]);
+
+  const library = useMemo(() => (tree === undefined ? undefined : libraryTree(tree)), [tree]);
+  const found = useMemo(
+    () => (tree === undefined ? [] : searchDocs(tree.docs, query)),
+    [tree, query],
+  );
+  const pinned = useMemo(
+    () =>
+      (tree?.pinned ?? [])
+        .map((id) => tree?.docs.find((d) => d.id === id))
+        .filter((d): d is DocEntry => d !== undefined),
+    [tree],
+  );
+
+  const toggle = (path: string) =>
+    setOpen((was) => {
+      const next = new Set(was);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      keep(OPEN_KEY, [...next]);
+      return next;
+    });
+
+  const showMenu = (
+    e: { clientX: number; clientY: number; stopPropagation(): void },
+    id: string,
+    kind: Menu["kind"],
+  ) => {
+    e.stopPropagation();
+    setMenu({ id, kind, x: e.clientX, y: e.clientY });
+  };
+
+  const finish = async (a: Ask, name?: string) => {
+    setAsk(undefined);
+    switch (a.kind) {
+      case "new-doc": {
+        const r = await call((h) => h.createDoc(a.folder, name ?? ""));
+        if (r !== undefined) {
+          apply(r.tree);
+          select(r.id);
+        }
+        return;
+      }
+      case "new-folder": {
+        const r = await call((h) => h.createDocFolder(a.parent, name ?? ""));
+        if (r !== undefined) {
+          apply(r.tree);
+          toggle(r.id);
+        }
+        return;
+      }
+      case "rename": {
+        const r = await call((h) => h.renameDoc(a.id, name ?? ""));
+        if (r !== undefined) {
+          apply(r.tree);
+          if (current === a.id) select(r.id);
+        }
+        return;
+      }
+      case "move": {
+        const r = await call((h) => h.moveDoc(a.id, name ?? ""));
+        if (r !== undefined) {
+          apply(r.tree);
+          if (current === a.id) select(r.id);
+        }
+        return;
+      }
+      case "remove":
+        apply(await call((h) => h.removeDoc(a.id)));
+        if (current === a.id || current?.startsWith(`${a.id}/`)) select(undefined);
+    }
+  };
+
+  const pin = async (id: string, on: boolean) => apply(await call((h) => h.pinDoc(id, on)));
+
+  const docRow = (d: DocEntry, depth: number, top = false): ReactNode => (
+    <div
+      key={`${top ? "p" : "d"}:${d.id}`}
+      className={`ah-docs-leaf${d.id === current ? " cur" : ""}`}
+      style={{ paddingLeft: 8 + depth * 14 + (top ? 0 : 18) }}
+    >
+      <button
+        type="button"
+        className="ah-docs-leaf-main"
+        onClick={() => select(d.id)}
+        title={d.summary ?? d.title}
+      >
+        {top ? (
+          <Pin size={14} className="ah-docs-ic" />
+        ) : (
+          <FileText size={14} className="ah-docs-ic" />
+        )}
+        <span className="ah-docs-lt">{d.title}</span>
+        {d.draft && <span className="ah-docs-dot" title="还在写" />}
+      </button>
+      {!top && (
+        <button
+          type="button"
+          className="ah-docs-act"
+          aria-label="更多"
+          onClick={(e) => showMenu(e, d.id, "doc")}
+        >
+          <MoreHorizontal size={14} />
+        </button>
+      )}
+    </div>
+  );
+
+  const folderRow = (f: FolderNode, depth: number): ReactNode => {
+    const isOpen = open.has(f.path);
+    return (
+      <div key={`f:${f.path}`}>
+        <div className="ah-docs-folder" style={{ paddingLeft: 4 + depth * 14 }}>
+          <button type="button" className="ah-docs-leaf-main" onClick={() => toggle(f.path)}>
+            {isOpen ? (
+              <ChevronDown size={13} className="ah-docs-caret" />
+            ) : (
+              <ChevronRight size={13} className="ah-docs-caret" />
+            )}
+            {isOpen ? (
+              <FolderOpen size={14} className="ah-docs-ic" />
+            ) : (
+              <Folder size={14} className="ah-docs-ic" />
+            )}
+            <span className="ah-docs-lt">{f.name}</span>
+            <em>{f.total}</em>
+          </button>
+          <button
+            type="button"
+            className="ah-docs-act"
+            aria-label="更多"
+            onClick={(e) => showMenu(e, f.path, "folder")}
+          >
+            <MoreHorizontal size={14} />
+          </button>
+        </div>
+        {isOpen && (
+          <>
+            {f.folders.map((c) => folderRow(c, depth + 1))}
+            {f.docs.map((d) => docRow(d, depth + 1))}
+          </>
+        )}
+      </div>
+    );
+  };
+
+  const menuEntry = menu === undefined ? undefined : tree?.docs.find((d) => d.id === menu.id);
+  const menuFolder = menu?.kind === "folder" ? menu.id : (menuEntry?.folder ?? "");
+
+  return (
+    <div className="ah-docs">
+      <aside className="ah-docs-side">
+        <div className="ah-docs-head">
+          <b>文档</b>
+          <div>
+            <button
+              type="button"
+              aria-label="新建文档"
+              title="新建文档"
+              onClick={() => setAsk({ kind: "new-doc", folder: entry?.folder ?? "" })}
+            >
+              <FilePlus size={15} />
+            </button>
+            <button
+              type="button"
+              aria-label="新建文件夹"
+              title="新建文件夹"
+              onClick={() => setAsk({ kind: "new-folder", parent: "" })}
+            >
+              <FolderPlus size={15} />
+            </button>
+          </div>
+        </div>
+        <label className="ah-docs-search">
+          <Search size={13} />
+          <input
+            ref={search}
+            value={query}
+            placeholder="搜索文档"
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <kbd>⌘K</kbd>
+        </label>
+        <div className="ah-docs-list">
+          {query.trim() !== "" ? (
+            <>
+              <div className="ah-docs-label">找到 {found.length} 篇</div>
+              {found.map((d) => docRow(d, 0))}
+            </>
+          ) : (
+            <>
+              {pinned.length > 0 && (
+                <>
+                  <div className="ah-docs-label">置顶</div>
+                  {pinned.map((d) => docRow(d, 0, true))}
+                </>
+              )}
+              <div className="ah-docs-label">全部</div>
+              {library?.folders.map((f) => folderRow(f, 0))}
+              {library?.docs.map((d) => docRow(d, -1))}
+              {tree !== undefined && tree.docs.length === 0 && tree.folders.length === 0 && (
+                <p className="ah-docs-empty">
+                  还没有文档。跟主管说「把结果写成一篇文档」，写好就会出现在这里。
+                </p>
+              )}
+            </>
+          )}
+        </div>
+        {tree !== undefined && !tree.versioned && (
+          <p className="ah-docs-note">没装 Git，改动不会留版本。</p>
+        )}
+      </aside>
+      <section className="ah-docs-main">
+        {doc !== undefined && tree !== undefined ? (
+          <DocReader
+            doc={doc}
+            root={tree.root}
+            onOpenDoc={select}
+            onPin={(on) => void pin(doc.id, on)}
+          />
+        ) : (
+          <div className="ah-docs-blank">
+            <FileText size={28} strokeWidth={1.5} />
+            <p>{tree === undefined ? "正在读文档…" : "选一篇文档来读"}</p>
+            {tree !== undefined && (
+              <span>文档都放在 {tree.root}，Agent 写的就是普通的 Markdown 文件</span>
+            )}
+          </div>
+        )}
+      </section>
+      {menu !== undefined && (
+        <div className="ah-docs-menu" style={{ left: menu.x, top: menu.y }}>
+          <button type="button" onClick={() => setAsk({ kind: "new-doc", folder: menuFolder })}>
+            新建文档
+          </button>
+          <button type="button" onClick={() => setAsk({ kind: "new-folder", parent: menuFolder })}>
+            新建子文件夹
+          </button>
+          <hr />
+          {menuEntry !== undefined && (
+            <button type="button" onClick={() => void pin(menuEntry.id, !menuEntry.pinned)}>
+              {menuEntry.pinned ? "取消置顶" : "置顶"}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() =>
+              setAsk({
+                kind: "rename",
+                id: menu.id,
+                name: menuEntry?.title ?? menu.id.slice(menu.id.lastIndexOf("/") + 1),
+                folder: menu.kind === "folder",
+              })
+            }
+          >
+            重命名
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setAsk({ kind: "move", id: menu.id, title: menuEntry?.title ?? menu.id })
+            }
+          >
+            移动到…
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              tree !== undefined && window.agentherd.docs?.reveal(`${tree.root}/${menu.id}`)
+            }
+          >
+            在 Finder 中显示
+          </button>
+          <hr />
+          <button
+            type="button"
+            className="danger"
+            onClick={() =>
+              setAsk({
+                kind: "remove",
+                id: menu.id,
+                title: menuEntry?.title ?? menu.id,
+                folder: menu.kind === "folder",
+              })
+            }
+          >
+            删除
+          </button>
+        </div>
+      )}
+      {ask?.kind === "new-doc" && (
+        <NameDialog
+          title="新建文档"
+          start=""
+          action="新建"
+          onClose={() => setAsk(undefined)}
+          onDone={(n) => void finish(ask, n)}
+        />
+      )}
+      {ask?.kind === "new-folder" && (
+        <NameDialog
+          title="新建文件夹"
+          start=""
+          action="新建"
+          onClose={() => setAsk(undefined)}
+          onDone={(n) => void finish(ask, n)}
+        />
+      )}
+      {ask?.kind === "rename" && (
+        <NameDialog
+          title={ask.folder ? "重命名文件夹" : "重命名文档"}
+          start={ask.name}
+          action="改名"
+          onClose={() => setAsk(undefined)}
+          onDone={(n) => void finish(ask, n)}
+        />
+      )}
+      {ask?.kind === "move" && (
+        <Modal title={`把「${ask.title}」移到`} onClose={() => setAsk(undefined)}>
+          <div className="ah-docs-move">
+            {["", ...(tree?.folders.map((f) => f.path) ?? [])]
+              .filter((p) => p !== ask.id && !p.startsWith(`${ask.id}/`))
+              .map((p) => (
+                <button key={p || "top"} type="button" onClick={() => void finish(ask, p)}>
+                  <Folder size={14} />
+                  {p === "" ? "最外层" : p}
+                </button>
+              ))}
+          </div>
+        </Modal>
+      )}
+      {ask?.kind === "remove" && (
+        <Modal
+          title={`删掉${ask.folder ? "文件夹" : ""}「${ask.title}」？`}
+          description={ask.folder ? "里面的文档也一起删掉。" : "图片和它旁边的文件也一起删掉。"}
+          onClose={() => setAsk(undefined)}
+          footer={
+            <>
+              <Button onClick={() => setAsk(undefined)}>取消</Button>
+              <Button variant="danger" onClick={() => void finish(ask)}>
+                删除
+              </Button>
+            </>
+          }
+        >
+          <p className="text-ink-muted text-md">
+            删掉以前的版本还留在文档文件夹的 Git 记录里，需要时可以找回来。
+          </p>
+        </Modal>
+      )}
+    </div>
+  );
+}
