@@ -82,6 +82,17 @@ const bridge: Bridge = {
     get: () => ipcRenderer.invoke("app:theme") as Promise<Theme>,
     set: (theme) => ipcRenderer.invoke("app:set-theme", theme) as Promise<void>,
   },
+  docs: {
+    readImage: (path) => ipcRenderer.invoke("docs:read-image", path) as Promise<string | undefined>,
+    readHtml: (path) => ipcRenderer.invoke("docs:read-html", path) as Promise<string | undefined>,
+    reveal: (path) => ipcRenderer.send("docs:reveal", path),
+    open: (path) => ipcRenderer.send("docs:open", path),
+    onOpen(listener) {
+      const handler = (_e: unknown, id: string) => listener(id);
+      ipcRenderer.on("app:open-doc", handler);
+      return () => ipcRenderer.removeListener("app:open-doc", handler);
+    },
+  },
   onOpenTask(listener) {
     const handler = (_e: unknown, taskId: string) => listener(taskId);
     ipcRenderer.on("app:open-task", handler);

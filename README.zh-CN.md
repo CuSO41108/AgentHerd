@@ -48,6 +48,7 @@ AgentHerd 是一个桌面 App，让 Pi、Codex、Claude Code 和 Antigravity 这
 
 ### 替你盯着外面
 
+- **文档。** 让主管把结果「写成一篇文档」，任务就写成 Markdown 放在 `~/.agentherd/docs`。App 的「文档」页像飞书文档那样排版，能分文件夹、置顶，每次改动都用 Git 留版本。
 - **信箱。** 比如「盯一下 openai/codex 的新 issue」。GitHub 仓库、RSS、Hacker News 搜索、你自己写的脚本，还有定时的事，都由代码按时去看，有新东西才交给主管。要紧的马上告诉你，其余的留到早上汇总。
 - **飞书文档和日程。** 用官方 lark-cli 登录一次，任务就能读你的文档、表格和日程，结果写成新文档；改已有的东西会先问你。
 - **插件。** 能装 Claude Code 插件和 Gemini CLI 扩展。装之前先给你看它会运行什么。

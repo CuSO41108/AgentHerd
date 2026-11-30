@@ -5,6 +5,7 @@ import type {
   AgentView,
   AppsView,
   DanjuanView,
+  DocsTree,
   FeedView,
   HostApi,
   HostEvent,
@@ -43,6 +44,7 @@ export type Page =
   | "herders"
   | "memory"
   | "mailbox"
+  | "docs"
   | "connections"
   | "agents"
   | "models"
@@ -81,6 +83,8 @@ interface AppState {
   plugins: PluginView[] | undefined;
   /** 信箱 (ADR 0099); loaded when the page shows, then kept by "mailbox" events. */
   mailbox: MailboxView | undefined;
+  /** 文档 (ADR 0108); loaded when the page shows, then kept by "docs" events. */
+  docs: DocsTree | undefined;
   providers: ProviderView[];
   setup: SetupState | undefined;
   page: Page;
@@ -103,6 +107,7 @@ const PAGES: readonly Page[] = [
   "herders",
   "memory",
   "mailbox",
+  "docs",
   "connections",
   "agents",
   "models",
@@ -145,6 +150,7 @@ export const useApp = create<AppState>()((set, get) => ({
   danjuan: undefined,
   plugins: undefined,
   mailbox: undefined,
+  docs: undefined,
   providers: [],
   setup: undefined,
   page: hashPage() ?? "tasks",
@@ -252,6 +258,9 @@ function applyEvent(event: HostEvent): void {
       break;
     case "mailbox":
       useApp.setState({ mailbox: event.data });
+      break;
+    case "docs":
+      useApp.setState({ docs: event.data });
       break;
     case "login":
       useApp.setState({ login: event.data });
