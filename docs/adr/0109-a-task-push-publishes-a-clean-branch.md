@@ -1,4 +1,4 @@
-# ADR 0108: A task push publishes a clean branch
+# ADR 0109: A task push publishes a clean branch
 
 - Status: Accepted
 - Date: 2026-11-29

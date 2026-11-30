@@ -105,7 +105,7 @@
   --ah-control-xs: 24px;
   --ah-control-sm: 28px;
   --ah-control-md: 32px;
-  --ah-sidebar-width: 216px;
+  --ah-sidebar-width: 156px;
   --ah-titlebar-height: 48px;
   /* Width of the window controls drawn over the title bar on Windows and Linux (the main
      process sets titleBarOverlay); 0 on macOS, where the traffic lights sit on the left. */

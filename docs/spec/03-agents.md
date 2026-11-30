@@ -209,7 +209,7 @@ The `cwd` a task's agent gets ([ADR 0043](../adr/0043-tasks-work-on-hidden-copie
   task-copy session even if the command changes directories. The owner can approve AgentHerd
   publishing changes from inside the copy using a clean baseline. AgentHerd denies the original
   push. Overlaps and unclear file ownership go back to the owner
-  ([ADR 0108](../adr/0108-a-task-push-publishes-a-clean-branch.md)).
+  ([ADR 0108](../adr/0109-a-task-push-publishes-a-clean-branch.md)).
 
 ### Session states
 

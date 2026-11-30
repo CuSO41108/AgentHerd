@@ -4,6 +4,7 @@ import {
   Bot,
   Boxes,
   Brain,
+  FileText,
   Inbox,
   ListTodo,
   Loader2,
@@ -20,6 +21,7 @@ import { Dot, Toasts } from "./components/ui";
 import { FirstRun } from "./firstrun/FirstRun";
 import { AgentsPage } from "./pages/AgentsPage";
 import { ConnectionsPage } from "./pages/ConnectionsPage";
+import { DocsPage } from "./pages/DocsPage";
 import { HerdersPage } from "./pages/HerdersPage";
 import { MailboxPage } from "./pages/MailboxPage";
 import { MemoryPage } from "./pages/MemoryPage";
@@ -34,6 +36,7 @@ const NAV: { page: Page; label: string; icon: LucideIcon }[] = [
   { page: "herders", label: "主管", icon: Bot },
   { page: "memory", label: "记忆", icon: Brain },
   { page: "mailbox", label: "信箱", icon: Inbox },
+  { page: "docs", label: "文档", icon: FileText },
   { page: "connections", label: "应用连接", icon: Plug },
   { page: "models", label: "模型", icon: Boxes },
   { page: "agents", label: "Agent", icon: SquareTerminal },
@@ -53,6 +56,10 @@ const HEADERS: Record<Page, { title: string; hint: string }> = {
   mailbox: {
     title: "信箱",
     hint: "外面来的消息和定时要做的事都在这里，主管看过再决定马上告诉你、早上汇总还是记下；跟主管说就能加",
+  },
+  docs: {
+    title: "文档",
+    hint: "主管和任务写给你看的文章，放在 ~/.agentherd/docs",
   },
   connections: {
     title: "应用连接",
@@ -78,7 +85,7 @@ function Sidebar() {
         <Logo size={28} />
         <div className="min-w-0">
           <div className="font-semibold text-base text-ink tracking-[-0.1px]">AgentHerd</div>
-          <div className="truncate text-ink-muted text-xs">在飞书里管理你的 Agent</div>
+          <div className="truncate text-ink-muted text-xs">管理你的 Agent</div>
         </div>
       </div>
       <nav className="flex flex-col gap-px px-2.5">
@@ -155,6 +162,8 @@ function PageBody({ page }: { page: Page }) {
       return <MemoryPage />;
     case "mailbox":
       return <MailboxPage />;
+    case "docs":
+      return <DocsPage />;
     case "connections":
       return <ConnectionsPage />;
     case "agents":
@@ -185,19 +194,33 @@ export function App() {
         <div className="flex min-w-0 flex-1 flex-col pr-2 pb-2">
           <div className={`app-drag shrink-0 ${mac ? "h-2" : "h-9"}`} />
           <main className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-card border border-line bg-canvas">
-            {/* Both reserve the scrollbar's width, so the title lines up with the content. */}
-            <header className="app-drag flex min-h-[88px] shrink-0 flex-col justify-end overflow-hidden px-8 pb-5 [scrollbar-gutter:stable]">
-              <div className="mx-auto w-full max-w-[760px]">
-                <h1 className="font-semibold text-ink text-xl tracking-[-0.2px]">{header.title}</h1>
-                <p className="mt-0.5 text-ink-muted text-md">{header.hint}</p>
-              </div>
-            </header>
-            <ConnectionBanner />
-            <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 [scrollbar-gutter:stable]">
-              <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col">
-                <CurrentPage />
-              </div>
-            </div>
+            {page === "docs" ? (
+              // 文档 uses the whole card: a library tree and the article (ADR 0108).
+              <>
+                <ConnectionBanner />
+                <div className="app-no-drag min-h-0 flex-1">
+                  {loaded ? <DocsPage /> : <CurrentPage />}
+                </div>
+              </>
+            ) : (
+              <>
+                {/* Both reserve the scrollbar's width, so the title lines up with the content. */}
+                <header className="app-drag flex min-h-[88px] shrink-0 flex-col justify-end overflow-hidden px-8 pb-5 [scrollbar-gutter:stable]">
+                  <div className="mx-auto w-full max-w-[760px]">
+                    <h1 className="font-semibold text-ink text-xl tracking-[-0.2px]">
+                      {header.title}
+                    </h1>
+                    <p className="mt-0.5 text-ink-muted text-md">{header.hint}</p>
+                  </div>
+                </header>
+                <ConnectionBanner />
+                <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 [scrollbar-gutter:stable]">
+                  <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col">
+                    <CurrentPage />
+                  </div>
+                </div>
+              </>
+            )}
           </main>
         </div>
       </div>

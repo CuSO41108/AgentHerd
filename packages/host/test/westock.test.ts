@@ -314,7 +314,7 @@ describe("Tencent WeStock quotes and CLI (ADR 0076)", () => {
 
     const toggledOff = await host.setWestockEnabled(false);
     expect(toggledOff.enabled).toBe(false);
-    expect(internal.toolNotes()).toEqual([]);
+    expect(internal.toolNotes().some((n) => n.includes("`westock` CLI"))).toBe(false);
 
     const removed = await host.removeWestock();
     expect(removed.cliState).toBe("missing");

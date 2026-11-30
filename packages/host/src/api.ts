@@ -1080,6 +1080,84 @@ export interface MailboxView {
   digestHour: number;
 }
 
+/** 文档 (ADR 0108): what the YAML at the top of an article says. */
+export interface DocMeta {
+  title: string;
+  summary?: string;
+  by?: string;
+  agent?: string;
+  created?: string;
+  tags: string[];
+  /** `draft` while an agent is still writing it. */
+  status?: string;
+}
+
+/** One article in the library. */
+export interface DocEntry {
+  /** Its path under the docs folder: `PI-Desktop/issue-list` (a folder with index.md) or `notes.md`. */
+  id: string;
+  /** The folder it sits in, "" for the top. */
+  folder: string;
+  title: string;
+  summary?: string;
+  by?: string;
+  created?: string;
+  updated: string;
+  draft: boolean;
+  pinned: boolean;
+}
+
+export interface DocFolder {
+  path: string;
+  name: string;
+  /** Articles directly inside. */
+  count: number;
+}
+
+export interface DocsTree {
+  root: string;
+  folders: DocFolder[];
+  docs: DocEntry[];
+  /** Pinned article ids, in pin order. */
+  pinned: string[];
+  /** False when Git is missing: changes are not kept as versions then. */
+  versioned: boolean;
+}
+
+export interface DocProblem {
+  line?: number;
+  text: string;
+}
+
+/** What the owner changed in an article on the 文档 page (ADR 0108). */
+export interface DocEdit {
+  title: string;
+  summary: string;
+  /** The Markdown body, without the YAML. */
+  body: string;
+  /** `updated` of the article when editing began; the save is refused if the file changed since. */
+  since: string;
+}
+
+export interface DocView extends DocEntry {
+  meta: DocMeta;
+  /** The Markdown after the YAML. */
+  body: string;
+  /** The article file on disk. */
+  path: string;
+  /** The folder its relative pictures and files resolve from. */
+  base: string;
+  chars: number;
+  problems: DocProblem[];
+  /** How many committed versions touch it. */
+  versions: number;
+}
+
+export interface DocChange {
+  id: string;
+  tree: DocsTree;
+}
+
 export interface HostApi {
   status(): HostStatus;
   tasks(): TasksView;
@@ -1241,6 +1319,18 @@ export interface HostApi {
   mailboxRun(id: string): Promise<MailboxView>;
   /** One look without keeping anything: what the source would bring now. */
   mailboxTry(draft: MailboxDraft): Promise<Letter[]>;
+  /** 文档 (ADR 0108): the folders and articles in ~/.agentherd/docs. */
+  docs(): DocsTree;
+  doc(id: string): DocView;
+  checkDoc(id: string): DocProblem[];
+  createDoc(folder: string, title: string): DocChange;
+  createDocFolder(parent: string, name: string): DocChange;
+  renameDoc(id: string, name: string): DocChange;
+  moveDoc(id: string, folder: string): DocChange;
+  /** Saves what the owner changed on the 文档 page (ADR 0108). */
+  saveDoc(id: string, change: DocEdit): DocView;
+  removeDoc(id: string): DocsTree;
+  pinDoc(id: string, on: boolean): DocsTree;
 }
 
 export type HostMethod = keyof HostApi;
@@ -1357,6 +1447,16 @@ export const HOST_METHODS: readonly HostMethod[] = [
   "mailboxRemove",
   "mailboxRun",
   "mailboxTry",
+  "docs",
+  "doc",
+  "checkDoc",
+  "createDoc",
+  "createDocFolder",
+  "renameDoc",
+  "moveDoc",
+  "saveDoc",
+  "removeDoc",
+  "pinDoc",
 ];
 
 export type HostEvent =
@@ -1374,7 +1474,8 @@ export type HostEvent =
   | { topic: "login"; data: LoginView }
   | { topic: "pet"; data: PetView }
   | { topic: "plugins"; data: PluginView[] }
-  | { topic: "mailbox"; data: MailboxView };
+  | { topic: "mailbox"; data: MailboxView }
+  | { topic: "docs"; data: DocsTree };
 
 /** The same API, asynchronous, as seen by a client. */
 export type RemoteHost = {

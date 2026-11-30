@@ -89,6 +89,19 @@ export interface PetRoom {
   height: number;
 }
 
+export interface DocsBridge {
+  /** A picture inside the docs folder as a data URL, or undefined. */
+  readImage(path: string): Promise<string | undefined>;
+  /** An HTML file inside the docs folder as text, or undefined. */
+  readHtml(path: string): Promise<string | undefined>;
+  /** Shows a file or folder inside the docs folder in Finder / Explorer. */
+  reveal(path: string): void;
+  /** Opens a file inside the docs folder with its app. */
+  open(path: string): void;
+  /** The pet asked the main window to show a document. Returns an unsubscribe function. */
+  onOpen?(listener: (id: string) => void): () => void;
+}
+
 export interface Bridge {
   host: RemoteHost;
   pet?: PetBridge;
@@ -110,6 +123,11 @@ export interface Bridge {
     get(): Promise<Theme>;
     set(theme: Theme): Promise<void>;
   };
+  /**
+   * 文档 (ADR 0108): files beside an article, read by main. Only paths inside the docs folder
+   * are served. Missing in older builds.
+   */
+  docs?: DocsBridge;
   /** The pet asked the main window to show a task. Returns an unsubscribe function. */
   onOpenTask?(listener: (taskId: string) => void): () => void;
 }

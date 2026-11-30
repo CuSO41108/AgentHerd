@@ -48,6 +48,7 @@ Click the pet in the corner of your screen to tell the Herder what you want. The
 
 ### It watches the world around your work
 
+- **Documents.** Ask the Herder to "write it up" and the task writes Markdown into `~/.agentherd/docs`. The app's 文档 page lays it out like a Feishu document, with folders and pins, and every change is kept in Git.
 - **A mailbox.** "Keep an eye on new issues in openai/codex." A GitHub repository, an RSS feed, a Hacker News search, your own script and timers are looked at by code on their own clock; only new things reach the Herder. What matters now reaches you now; the rest waits for a morning digest.
 - **Your Feishu docs and calendar.** Sign in once with the official lark-cli and tasks read your docs, sheets and calendar and write results as new docs. Changing existing things asks you.
 - **Plugins.** Install Claude Code plugins and Gemini CLI extensions. You see what they run before you install.
