@@ -77,6 +77,7 @@ import type {
   DanjuanView,
   DingTalkView,
   DocChange,
+  DocEntry,
   DocProblem,
   DocsTree,
   DocView,
@@ -154,7 +155,7 @@ import { Danjuan, type DanjuanBrowser } from "./danjuan.ts";
 import { DingTalkAccount } from "./dingtalk-account.ts";
 import { type DingTalkCliPort, dingtalkCli } from "./dingtalk-cli.ts";
 import { dingtalkCapabilities, dingtalkTools } from "./dingtalk-tools.ts";
-import { Docs } from "./docs.ts";
+import { Docs, docReadyText } from "./docs.ts";
 import { LocalEmbedder } from "./embedder.ts";
 import { FEED_NAMES, Feeds } from "./feeds.ts";
 import { foldText, herderContextView, herderMessages } from "./herder-context-view.ts";
@@ -376,6 +377,7 @@ export class Host implements HostApi {
       pinned: () => this.config().docsPinned ?? [],
       setPinned: (ids) => writeConfig(this.opts.home, { ...this.config(), docsPinned: ids }),
       changed: () => this.emit({ topic: "docs", data: this.docList.tree() }),
+      finished: (docs) => void this.tellDocs(docs),
       log: (line) => this.log(line),
     });
     this.wecomApps = new WecomAccount(opts.wecomCli ?? new WecomCli(join(opts.home, "wecom-cli")));
@@ -496,6 +498,17 @@ export class Host implements HostApi {
   }
 
   // ------------------------------------------------------------ documents (ADR 0108)
+
+  /** An agent finished an article: the owner hears it in the Herder's conversation (ADR 0108). */
+  private async tellDocs(docs: DocEntry[]): Promise<void> {
+    for (const doc of docs) {
+      try {
+        await this.herd?.tell(docReadyText(doc, this.docList.pathOf(doc.id)));
+      } catch (err) {
+        this.log(`[docs] could not tell about ${doc.id}: ${(err as Error).message}`);
+      }
+    }
+  }
 
   docs(): DocsTree {
     return this.docList.tree();

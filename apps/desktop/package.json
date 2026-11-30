@@ -16,7 +16,8 @@
   },
   "dependencies": {
     "@agentherd/host": "workspace:*",
-    "@agentherd/protocol": "workspace:*"
+    "@agentherd/protocol": "workspace:*",
+    "shiki": "^4.6.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",

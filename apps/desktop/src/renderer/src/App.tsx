@@ -85,7 +85,7 @@ function Sidebar() {
         <Logo size={28} />
         <div className="min-w-0">
           <div className="font-semibold text-base text-ink tracking-[-0.1px]">AgentHerd</div>
-          <div className="truncate text-ink-muted text-xs">在飞书里管理你的 Agent</div>
+          <div className="truncate text-ink-muted text-xs">管理你的 Agent</div>
         </div>
       </div>
       <nav className="flex flex-col gap-px px-2.5">
