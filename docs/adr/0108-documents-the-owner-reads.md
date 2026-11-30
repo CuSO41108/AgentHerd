@@ -83,3 +83,16 @@ rename, move, delete, commits, `DOCS_CHECK` only inside the folder, telling a fi
 once), `packages/core/test/e2e/tell.e2e.test.ts` (the line reaches the owner and the Herder's lines),
 `apps/desktop/test/docs.test.ts` (library tree, link targets, headings, times, main reads only inside
 the folder).
+
+## Changed 2026-11-30: the owner edits in place
+
+The owner asked to edit articles on the page (「这个怎么我们也没办法编辑啊」) and chose editing in
+place over a source view. 「编辑」 turns the reader into a Milkdown (Crepe, MIT) editor dressed like
+the reader; the title and conclusion are fields of their own. Saving writes the body back as
+Markdown, keeps the rest of the YAML and commits 「编辑「title」」. A save is refused when the file
+changed after editing began (an agent wrote meanwhile), so nothing it wrote is lost. ⌘S saves,
+Esc or 取消 discards after asking. A new article opens in the editor.
+
+The two icons for new articles and folders beside the 文档 heading looked out of place
+(「为什么要放在这，感觉很奇怪」); there is one 「新建」 button under the search instead, and a folder
+row shows a 「+」 for a new article inside it.

@@ -17,6 +17,8 @@
   "dependencies": {
     "@agentherd/host": "workspace:*",
     "@agentherd/protocol": "workspace:*",
+    "@milkdown/crepe": "^7.23.1",
+    "@milkdown/kit": "^7.23.1",
     "shiki": "^4.6.0"
   },
   "devDependencies": {
