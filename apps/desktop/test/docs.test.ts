@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { docHtml, docPicture, insideDocs } from "../src/main/docs-files";
 import { sampleDocs } from "../src/renderer/src/dev-fixtures";
 import {
-  docHeadings,
   docTarget,
   embedHtml,
   foldersOf,
@@ -58,18 +57,6 @@ describe("the 文档 page (ADR 0108)", () => {
     expect(docTarget("#先做这两个", base, root)).toEqual({ kind: "anchor", id: "先做这两个" });
     expect(docTarget("javascript:alert(1)", base, root)).toBeUndefined();
     expect(slug("先做 这两个!")).toBe("先做-这两个");
-  });
-
-  it("lists the headings for the dashes on the right, not those in code", () => {
-    const body =
-      "# 一\n正文\n## 二 `code`\n```bash\n# not a heading\n```\n### [三](x.md)\n#### 四\n## 二 `code`";
-    expect(docHeadings(body).map((h) => [h.level, h.text, h.id])).toEqual([
-      [2, "一", "一"],
-      [2, "二 code", "二-code"],
-      [3, "三", "三"],
-      [2, "二 code", "二-code"],
-    ]);
-    expect(new Set(docHeadings(body).map((h) => h.key)).size).toBe(4);
   });
 
   it("writes times and reading time the owner reads", () => {

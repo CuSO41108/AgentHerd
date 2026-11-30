@@ -229,7 +229,16 @@ describe("documents (ADR 0108)", () => {
       expect(saved.by).toBe("主管");
       const text = readFileSync(join(root, "a", "index.md"), "utf8");
       expect(text.endsWith("## 一\n\n新正文\n")).toBe(true);
-      expect(log(root)[0]).toBe("编辑「新标题」");
+      // The page saves as the owner types: the commit waits until they pause.
+      // (The new folder may have no commit yet, and then `git log` fails.)
+      const latest = (): string | undefined => {
+        try {
+          return log(root)[0];
+        } catch {
+          return undefined;
+        }
+      };
+      expect(latest()).not.toBe("编辑「新标题」");
       expect(() =>
         docs.save("a", { title: "x", summary: "", body: "y", since: before.updated }),
       ).toThrow(/被改过了/);
@@ -243,6 +252,10 @@ describe("documents (ADR 0108)", () => {
       expect(() =>
         docs.save("a", { title: " ", summary: "", body: "y", since: cleared.updated }),
       ).toThrow(/标题不能是空的/);
+      // Both saves are one version, committed when the edits settle (here: on stop).
+      docs.stop();
+      expect(log(root).filter((m) => m === "编辑「新标题」")).toHaveLength(1);
+      expect(log(root)[0]).toBe("编辑「新标题」");
     } finally {
       docs.stop();
     }

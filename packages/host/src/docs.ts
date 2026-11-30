@@ -39,6 +39,8 @@ export const DOCS_DIR = "docs";
 export const DOC_INDEX = "index.md";
 /** How long the folder stays quiet before outside changes are committed. */
 export const DOCS_SETTLE_MS = 3000;
+/** How long the owner's typing stays uncommitted, so one sitting makes one version. */
+export const DOCS_EDIT_COMMIT_MS = 30_000;
 /** A document view never carries more text than this. */
 export const DOC_TEXT_MAX = 400_000;
 export const DOCS_CHECK_TOOL = "DOCS_CHECK";
@@ -221,6 +223,8 @@ export class Docs {
   private settle: NodeJS.Timeout | undefined;
   private quiet = false;
   private told: Set<string> | undefined;
+  /** The owner's saved but not yet committed edits (the page saves as they type). */
+  private edits: { id: string; message: string; timer: NodeJS.Timeout } | undefined;
 
   constructor(opts: DocsOptions) {
     this.opts = opts;
@@ -275,6 +279,7 @@ export class Docs {
   }
 
   stop(): void {
+    this.commitEdits();
     clearTimeout(this.settle);
     this.watcher?.close();
     this.watcher = undefined;
@@ -346,7 +351,8 @@ export class Docs {
   /**
    * Writes what the owner changed on the page (ADR 0108): the title and conclusion into the
    * YAML, the body as it is. Everything else in the YAML stays. Refuses when the file changed
-   * after `since` (an agent wrote meanwhile), so nothing it wrote is lost.
+   * after `since` (an agent wrote meanwhile), so nothing it wrote is lost. The page saves as
+   * the owner types, so the commit waits until they pause (DOCS_EDIT_COMMIT_MS).
    */
   save(id: string, change: DocEdit): DocView {
     const file = this.file(id);
@@ -363,6 +369,7 @@ export class Docs {
     this.write(
       () => writeFileSync(file, `---\n${stringifyYaml(meta)}---\n\n${body}\n`),
       `编辑「${title}」`,
+      id,
     );
     return this.doc(id);
   }
@@ -601,12 +608,18 @@ export class Docs {
     return this.hasGit;
   }
 
-  /** Changes files the owner asked for, then commits them, without the watcher committing twice. */
-  private write(change: () => void, message: string): void {
+  /**
+   * Changes files the owner asked for, then commits them, without the watcher committing twice.
+   * `edited` (the article an edit saved while typing belongs to) commits once the owner pauses;
+   * any other change, or an edit of another article, first commits the waiting edits.
+   */
+  private write(change: () => void, message: string, edited?: string): void {
+    if (edited === undefined || this.edits?.id !== edited) this.commitEdits();
     this.quiet = true;
     try {
       change();
-      this.commit(message);
+      if (edited === undefined) this.commit(message);
+      else this.commitLater(edited, message);
     } finally {
       setTimeout(() => {
         this.quiet = false;
@@ -615,6 +628,22 @@ export class Docs {
     // A rename or move is not a new article: what is finished now counts as told.
     if (this.told !== undefined) for (const id of this.finishedIds()) this.told.add(id);
     this.opts.changed?.();
+  }
+
+  private commitLater(id: string, message: string): void {
+    clearTimeout(this.edits?.timer);
+    const timer = setTimeout(() => this.commitEdits(), DOCS_EDIT_COMMIT_MS);
+    timer.unref?.();
+    this.edits = { id, message, timer };
+  }
+
+  /** Commits the owner's waiting edits now, if there are any. */
+  private commitEdits(): void {
+    const edits = this.edits;
+    if (edits === undefined) return;
+    clearTimeout(edits.timer);
+    this.edits = undefined;
+    this.commit(edits.message);
   }
 
   private commit(message: string): void {

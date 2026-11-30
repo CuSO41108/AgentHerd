@@ -81,8 +81,8 @@ out (「太丑了」).
 `packages/host/test/docs.test.ts` (front matter, problems with line numbers, folders, pins,
 rename, move, delete, commits, `DOCS_CHECK` only inside the folder, telling a finished article
 once), `packages/core/test/e2e/tell.e2e.test.ts` (the line reaches the owner and the Herder's lines),
-`apps/desktop/test/docs.test.ts` (library tree, link targets, headings, times, main reads only inside
-the folder).
+`apps/desktop/test/docs.test.ts` (library tree, link targets, times, main reads only inside the
+folder). The owner's edits are committed once, after they stop (`packages/host/test/docs.test.ts`).
 
 ## Changed 2026-11-30: the owner edits in place
 
@@ -102,3 +102,62 @@ colour, the selection toolbar and block handles are drawn in full colour, and th
 The two icons for new articles and folders beside the 文档 heading looked out of place
 (「为什么要放在这，感觉很奇怪」); there is one 「新建」 button under the search instead, and a folder
 row shows a 「+」 for a new article inside it.
+
+## Changed 2026-11-30 (later): one page that is always editable, like Feishu docs
+
+The owner still found the page poor (「现在的文档做的非常垃圾」): editing felt wrong and the page
+looked rough. Asked what to aim for, the owner chose Feishu docs. Feishu has no reader and no
+edit mode, so the page has neither any more:
+
+- **One page.** An article opens straight in the Crepe editor; there is no 「编辑」 button, no
+  raised sheet and no 保存 button. The title, the conclusion and the body are edited where they
+  are read. Old `DocReader` and `DocEditor` are one `DocArticle`; react-markdown, remark-gfm and
+  shiki are no longer used.
+- **Saves as the owner types.** 0.7 s after the last key, on ⌘S, on leaving the article and when
+  the window loses focus. The top bar says 编辑中… / 保存中… / 已保存. Opening an article never
+  writes it. An empty title is not saved; the body still is, under the old title.
+- **Edits are one commit, not one per save.** The host writes each save at once but commits
+  「编辑「title」」 30 seconds after the owner's last save (`DOCS_EDIT_COMMIT_MS`), when another
+  article is saved or changed, and when the app stops. The version count stays readable.
+- **An agent's write still wins nothing by accident.** Every save carries the file's stamp. If the
+  file changed on disk and the page has nothing unsaved, the page shows the new text. If it has
+  unsaved typing, saving stops and a bar offers 「复制我这版」 and 「看新的」.
+- **Looks like a document, not a card.** A white page, a 48 px top bar with the path, the save
+  state and small icon buttons (置顶, 在 Finder 中显示, 复制 Markdown), a left library that folds
+  away, a 820 px column, quiet block handles in the gutter, a slim selection toolbar and a compact
+  「/」 menu in the app's popover style, tables with auto column widths, to-dos that strike through
+  when done, inline code in ink on a grey chip instead of red.
+- **Rich blocks keep working inside the editor.** Code blocks are coloured by CodeMirror (Crepe's
+  own, no WebAssembly). `html` blocks show their sandboxed frame, `svg` blocks their picture, with
+  「改代码」 to open the source. Crepe cleans preview HTML, which drops frames, so the preview is a
+  marker and the page puts the frame into it. Code colours and frames are drawn again when the
+  theme changes. Pictures beside the article are read by main as before; a missing picture or one
+  from the web is a grey card that says so (the page still loads nothing from the network).
+- **Outline.** Three or more headings give the dashes on the right; a wide window shows the
+  headings as a list on the left.
+
+The owner then said it still did not feel like an editor: something kept blinking, the pointer
+never changed and the gaps were too big (「这根本不是一个合格的编辑器」, 「你不能完全抄袭一下飞书么」).
+The causes, and what changed:
+
+- The app sets `cursor: default` on `body`, so the text showed an arrow. The body, title and
+  conclusion now show the text cursor, links a hand, block handles a grab hand.
+- Crepe draws its own caret (a virtual cursor) that turns into a blinking bracket beside inline
+  code. It is off; the page uses the system caret in the text colour, as Feishu does.
+- Crepe's block handle slid between blocks for 0.2 s and hid while the pointer was in the margin
+  between two blocks. Blocks are now spaced with padding (so the pointer is always over a block);
+  the handle has no transition, sits 6 px left of the block on its first line, and shows only the
+  drag dots. The 「+」 shows on an empty line only.
+- Spacing follows Feishu: 16 px text on 26 px lines, 8 px between blocks, headings 28/24/20 px
+  with 20/16/12 px above.
+- Crepe reports an update right after it draws an article, with the same text. That no longer
+  counts as an edit, so opening an article does not flash a save state. While typing the state
+  reads 保存中…, then 已保存.
+- An `html` frame drawn again (after an edit next to it) starts at the height it last told, so the
+  page does not jump.
+- Bullets and list numbers are Feishu's blue (#3370ff light, #4c88ff dark). Bold words stay in
+  the text colour (the owner tried a blue tint and chose black).
+- An `svg` or `html` block shown as its drawing has no grey block around it; its language and
+  「改代码」 float at the top right on hover, so a drawing reads like a picture.
+- Table words and headers stay whole (no 「Is / su / e」); only long inline code breaks anywhere,
+  and a table too wide for the column scrolls sideways.
