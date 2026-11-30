@@ -84,3 +84,14 @@ notice before a platform is turned on, and one page 「应用连接」 that list
   `%LOCALAPPDATA%\pnpm`, `%ProgramFiles%\nodejs\npm.cmd`), and `applySystemProxy` propagates
   Windows Registry proxy settings (`HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY`/`NODE_USE_ENV_PROXY`)
   to the host, CLI, and Feishu network traffic.
+
+## Amendment (2026-11-30): Windows Security quarantines the browser helper
+
+- Windows Security flags go-rod's `leakless.exe` helper (extracted to
+  `%TEMP%\leakless-<arch>-<version>\`) as `Trojan:Win32/Kepavll!rfn`, so the browser cannot start
+  (`fork/exec …: 225`; xpzouying/xiaohongshu-mcp#879). 应用连接 shows the elevated
+  `Add-MpPreference -ExclusionPath "<dir>"` command for that temp directory instead of the server's
+  raw details.
+- The directory carries the leakless version hash, so a new `xiaohongshu-mcp` version needs the
+  exclusion added again. Remove the hint once upstream disables leakless (headless_browser would
+  call `l.Leakless(false)` on Windows).

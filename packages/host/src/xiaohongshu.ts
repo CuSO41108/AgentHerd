@@ -97,6 +97,21 @@ function detailsText(details: unknown): string {
   return text === "{}" || text === "[]" ? "" : text;
 }
 
+/**
+ * The temp directory of go-rod's `leakless.exe` helper, when the failure is Windows Security
+ * quarantining it (xpzouying/xiaohongshu-mcp#879): the browser cannot start, and the owner needs
+ * the one command that unblocks it. Anything else gets the server's own words.
+ */
+function leaklessDir(details: unknown): string | undefined {
+  if (details === null || typeof details !== "object") return undefined;
+  const path = (details as { Path?: unknown }).Path;
+  if (typeof path !== "string") return undefined;
+  const at = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"));
+  const name = path.slice(at + 1);
+  if (name !== "leakless.exe" && name !== "leakless") return undefined;
+  return path.slice(0, at);
+}
+
 const KIND_TAB: Record<SocialKind, string> = {
   mentions: "mentions",
   likes: "likes",
@@ -264,6 +279,12 @@ export class Xiaohongshu implements SocialSource {
     });
     const json = (await res.json().catch(() => ({}))) as Wrapped<T>;
     if (!res.ok || json.success === false) {
+      const blocked = leaklessDir(json.details);
+      if (blocked !== undefined) {
+        throw new Error(
+          `小红书 ${path}: Windows 安全中心把小红书的辅助程序 leakless.exe 当成病毒拦了（误报）。以管理员身份运行 Add-MpPreference -ExclusionPath "${blocked}" 后重试。`,
+        );
+      }
       const details = detailsText(json.details);
       throw new Error(
         `小红书 ${path}: ${json.error ?? `HTTP ${res.status}`}${details === "" ? "" : ` (${details})`}`,

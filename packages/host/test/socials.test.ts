@@ -136,6 +136,19 @@ describe("小红书 (ADR 0058)", () => {
         { error: "服务器内部错误", details: { reason: "browser closed" } },
         '小红书 login/status: 服务器内部错误 ({"reason":"browser closed"})',
       ],
+      [
+        {
+          // Windows Security quarantines go-rod's helper (xpzouying/xiaohongshu-mcp#879): the
+          // owner gets the command that unblocks it, not the raw fork/exec details.
+          error: "服务器内部错误",
+          details: {
+            Op: "fork/exec",
+            Path: "C:\\Users\\x\\AppData\\Local\\Temp\\leakless-amd64-adb80298fa6a3af7ced8b1c9b5f18007\\leakless.exe",
+            Err: 225,
+          },
+        },
+        '小红书 login/status: Windows 安全中心把小红书的辅助程序 leakless.exe 当成病毒拦了（误报）。以管理员身份运行 Add-MpPreference -ExclusionPath "C:\\Users\\x\\AppData\\Local\\Temp\\leakless-amd64-adb80298fa6a3af7ced8b1c9b5f18007" 后重试。',
+      ],
     ];
     for (const [body, problem] of cases) {
       const { x } = platform(true, failing(body));
