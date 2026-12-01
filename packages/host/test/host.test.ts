@@ -386,10 +386,17 @@ describe("Host", () => {
       "herderWindow must be one of 64000, 128000, 256000, 0",
     );
     expect(() => t.host.updateSettings({ pet: { figure: "cat" as never } })).toThrow(
-      /deepseek, claude, frieren/,
+      /deepseek, claude, clawd, frieren/,
     );
-    // The anime figures of ADR 0092 are kept like the others.
+    expect(() => t.host.updateSettings({ pet: { figure: "toothless" as never } })).toThrow(
+      /pet\.figure must be one of/,
+    );
+    // Clawd and the anime figures of ADR 0092 are kept like the others.
+    expect(t.host.updateSettings({ pet: { figure: "clawd" } }).pet.figure).toBe("clawd");
     expect(t.host.updateSettings({ pet: { figure: "frieren" } }).pet.figure).toBe("frieren");
+    expect(t.host.updateSettings({ pet: { figure: "tomori" } }).pet.figure).toBe("tomori");
+    expect(t.host.updateSettings({ pet: { figure: "sakiko" } }).pet.figure).toBe("sakiko");
+    expect(t.host.updateSettings({ pet: { figure: "mutsumi" } }).pet.figure).toBe("mutsumi");
     t.host.updateSettings({ pet: { figure: "claude" } });
     // Notifications and quiet hours (ADR 0079).
     expect(
@@ -424,14 +431,21 @@ describe("Host", () => {
       pet: { talkKey: "CommandOrControl+Shift+Space", approveKey: "CommandOrControl+Shift+Y" },
     });
     // Where it floats (ADR 0080).
-    expect(t.host.status().pet).toMatchObject({ onTop: "always", overFullscreen: false });
+    expect(t.host.status().pet).toMatchObject({
+      onTop: "always",
+      overFullscreen: false,
+      roam: true,
+    });
     expect(
-      t.host.updateSettings({ pet: { onTop: "busy", overFullscreen: true } }).pet,
-    ).toMatchObject({ onTop: "busy", overFullscreen: true });
+      t.host.updateSettings({ pet: { onTop: "busy", overFullscreen: true, roam: false } }).pet,
+    ).toMatchObject({ onTop: "busy", overFullscreen: true, roam: false });
     expect(() => t.host.updateSettings({ pet: { onTop: "never" as never } })).toThrow(
       /pet.onTop must be one of always, busy/,
     );
-    t.host.updateSettings({ pet: { onTop: "always", overFullscreen: false } });
+    expect(() => t.host.updateSettings({ pet: { roam: "yes" as never } })).toThrow(
+      /pet.roam must be true or false/,
+    );
+    t.host.updateSettings({ pet: { onTop: "always", overFullscreen: false, roam: true } });
 
     await t.host.petSay("在吗");
     const chat = t.channels[0];

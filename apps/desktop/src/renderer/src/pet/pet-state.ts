@@ -14,7 +14,7 @@ export type Mood = (typeof MOODS)[number];
 /** How long a finished or failed task shows on the pet. */
 export const FLASH_MS = 6_000;
 /** Nothing new and nothing running for this long: the pet dozes off. */
-export const SLEEP_AFTER_MS = 2 * 60_000;
+export const SLEEP_AFTER_MS = 10 * 60_000;
 
 export interface MoodInput {
   view: PetView;

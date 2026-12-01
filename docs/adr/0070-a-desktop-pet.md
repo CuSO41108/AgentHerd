@@ -107,7 +107,7 @@
    onto the nearest screen whenever it measures, and places the pet again when a screen is
    plugged in, unplugged or rearranged. The pet also draws its own thin scrollbar; the system's
    showed a white strip in dark mode.
-6. **Settings.** 设置 → 桌宠: 显示桌宠 (on by default) and 形象 (大肥鱼 default, Claude 娘; ADR 0092 adds sixteen anime figures and a grid picker), saved
+6. **Settings.** 设置 → 桌宠: 显示桌宠 (on by default) and 形象 (大肥鱼 default, Claude 娘; ADR 0092 adds anime figures and a grid picker; ADR 0109 has the current list), saved
    in `config.json` as `pet: {on, figure}`. The figure credit is shown under the choice.
 7. **License of the art.** The two strips are not under AgentHerd's MIT license:
    `figures/NOTICE.md` credits ZipZipPipe and llm-pet and says no commercial use; the README says

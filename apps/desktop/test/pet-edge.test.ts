@@ -6,6 +6,8 @@ import {
   fitDrag,
   peekRight,
   pushedEdge,
+  ROAM_MARGIN,
+  stepRoam,
   TUCK_SHOW,
   tuckedX,
 } from "../src/shared/pet-edge.ts";
@@ -77,5 +79,31 @@ describe("the pet after a screen change (ADR 0070)", () => {
       bottom: 833,
       edge: "right",
     });
+  });
+});
+
+describe("autonomous desktop roaming", () => {
+  it("steps horizontally within screen margins and stops cleanly at both edges", () => {
+    expect(stepRoam(800, 127, area, -2)).toEqual({ right: 798, moved: -2, blocked: false });
+    expect(stepRoam(800, 127, area, 2)).toEqual({ right: 802, moved: 2, blocked: false });
+    // Hits the right roam margin (1512 - 16 = 1496) without crossing it.
+    expect(stepRoam(1495, 127, area, 4)).toEqual({
+      right: area.x + area.width - ROAM_MARGIN,
+      moved: 1,
+      blocked: true,
+    });
+    // Hits the left roam margin (0 + 127 + 16 = 143).
+    expect(stepRoam(144, 127, area, -4)).toEqual({
+      right: area.x + 127 + ROAM_MARGIN,
+      moved: -1,
+      blocked: true,
+    });
+  });
+
+  it("never pulls backward when the pet already sits inside the edge margin", () => {
+    expect(stepRoam(1510, 127, area, 2)).toEqual({ right: 1510, moved: 0, blocked: true });
+    expect(stepRoam(1510, 127, area, -2)).toEqual({ right: 1508, moved: -2, blocked: false });
+    expect(stepRoam(130, 127, area, -2)).toEqual({ right: 130, moved: 0, blocked: true });
+    expect(stepRoam(130, 127, area, 2)).toEqual({ right: 132, moved: 2, blocked: false });
   });
 });

@@ -28,8 +28,8 @@ pose mirrors it. The same credit and noncommercial terms apply.
 ## From awesome-codex-pet
 
 [legeling/awesome-codex-pet](https://github.com/legeling/awesome-codex-pet) (site
-[codexpet.top](https://codexpet.top)), section "Anime Characters". The repository's code is MIT;
-its pet art is CC BY-NC 4.0 unless a pet's own `submission.json` says otherwise
+[codexpet.top](https://codexpet.top)), sections "Mascots" and "Anime Characters". The repository's
+code is MIT; its pet art is CC BY-NC 4.0 unless a pet's own `submission.json` says otherwise
 ([ASSETS-LICENSE.md](https://github.com/legeling/awesome-codex-pet/blob/main/ASSETS-LICENSE.md)).
 The maker and terms below are copied from each pet's `submission.json`. These are unofficial fan
 works: the characters belong to their original works and rights holders, who have not endorsed
@@ -37,6 +37,7 @@ them.
 
 | File | Figure (work) | Maker, how made | Terms from `submission.json` | Source folder |
 |---|---|---|---|---|
+| `clawd.webp` | Clawd（Claude Code） | godxxy1229, hand-made vector redraw | Non-commercial use only; Clawd character copyright: Anthropic | [clawd--godxxy1229](https://github.com/legeling/awesome-codex-pet/tree/main/pets/clawd--godxxy1229) |
 | `frieren.webp` | 芙莉莲（葬送的芙莉莲） | legeling, fan art | CC BY-NC 4.0 | [frieren--lingxiaotian](https://github.com/legeling/awesome-codex-pet/tree/main/pets/frieren--lingxiaotian) |
 | `bocchi.webp` | 波奇（孤独摇滚！） | legeling, fan art | CC BY-NC 4.0 | [bocchi--lingxiaotian](https://github.com/legeling/awesome-codex-pet/tree/main/pets/bocchi--lingxiaotian) |
 | `nijika.webp` | 伊地知虹夏（孤独摇滚！） | Amiaね ([@amiaverse](https://github.com/amiaverse)), fan art | Non-commercial use and redistribution with attribution to Amiaね; character and design rights remain with their owners | [nijika--amia](https://github.com/legeling/awesome-codex-pet/tree/main/pets/nijika--amia) |
@@ -48,11 +49,18 @@ them.
 | `miku.webp` | 初音未来（虚拟歌手） | legeling, fan art | CC BY-NC 4.0 | [miku--lingxiaotian](https://github.com/legeling/awesome-codex-pet/tree/main/pets/miku--lingxiaotian) |
 | `chiikawa.webp` | 吉伊（Chiikawa） | godxxy1229, hand-made vector redraw | Non-commercial use only; Chiikawa character copyright: Nagano | [chiikawa--godxxy1229](https://github.com/legeling/awesome-codex-pet/tree/main/pets/chiikawa--godxxy1229) |
 | `hachiware.webp` | 小八（Chiikawa） | godxxy1229, hand-made vector redraw | Non-commercial use only; Hachiware and Chiikawa character copyright: Nagano | [hachiware--godxxy1229](https://github.com/legeling/awesome-codex-pet/tree/main/pets/hachiware--godxxy1229) |
-| `toothless.webp` | 无牙仔（驯龙高手） | legeling, AI-generated | Non-commercial fan use only; character rights remain with DreamWorks Animation and Universal | [toothless--legeling](https://github.com/legeling/awesome-codex-pet/tree/main/pets/toothless--legeling) |
-| `luoxiaohei.webp` | 罗小黑（罗小黑战记） | legeling, AI-generated | CC BY-NC 4.0；仅限非商业使用 | [luo-xiaohei--legeling](https://github.com/legeling/awesome-codex-pet/tree/main/pets/luo-xiaohei--legeling) |
-| `tushansusu.webp` | 涂山苏苏（狐妖小红娘） | legeling, AI-generated | Non-commercial use only; character rights remain with their owners | [tushan-susu--legeling](https://github.com/legeling/awesome-codex-pet/tree/main/pets/tushan-susu--legeling) |
-| `hanli.webp` | 韩立（凡人修仙传） | legeling, AI-generated | Non-commercial use only | [han-li--legeling](https://github.com/legeling/awesome-codex-pet/tree/main/pets/han-li--legeling) |
-| `wukong.webp` | 孙悟空（大闹天宫） | legeling, AI-generated | Non-commercial use only | [classic-wukong--legeling](https://github.com/legeling/awesome-codex-pet/tree/main/pets/classic-wukong--legeling) |
+| `sakiko.webp` | 丰川祥子（BanG Dream! Ave Mujica） | 法隆 ([@enclairfarron](https://github.com/enclairfarron)), AI-generated fan art | Non-commercial use only. AI-assisted fan-art Codex pet by 法隆; no official affiliation or commercial use permitted. | [togawa-sakiko--enclairfarron](https://github.com/legeling/awesome-codex-pet/tree/main/pets/togawa-sakiko--enclairfarron) |
 
 Eighteen more anime pets of that section were looked at and left out, because their terms allow
 personal use only or distribution only through awesome-codex-pet itself (ADR 0092).
+
+## From Petdex
+
+[Petdex](https://petdex.dev) ([crafter-station/petdex](https://github.com/crafter-station/petdex)),
+user-submitted fan-art Codex pets for personal, non-commercial use. Character rights remain with
+their original works and rights holders.
+
+| File | Figure (work) | Maker, how made | Terms | Source page |
+|---|---|---|---|---|
+| `tomori.webp` | 高松灯（BanG Dream! It's MyGO!!!!!） | 桜 八. ([profile](https://petdex.dev/u/9xiikuaf)), pixel fan art | Non-commercial personal fan art with attribution to 桜 八. | [tomori](https://petdex.dev/pets/tomori) |
+| `mutsumi.webp` | 若叶睦（BanG Dream! Ave Mujica） | 跡 雫. ([profile](https://petdex.dev/u/hmvjwv8o)), pixel fan art | Non-commercial personal fan art with attribution to 跡 雫. | [mutsumi](https://petdex.dev/pets/mutsumi) |

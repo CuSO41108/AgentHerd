@@ -1,6 +1,19 @@
 import type { PetCard, PetView, TasksView } from "@agentherd/host/api";
 import { describe, expect, it } from "vitest";
 import {
+  DOUBLE_CLICK_MS,
+  EMPTY_PAT,
+  EMPTY_POKE,
+  headPatBand,
+  PAT_COOLDOWN_MS,
+  POKE_WINDOW_MS,
+  planRoam,
+  ROAM_DISTANCE,
+  reactionFor,
+  recordClick,
+  stepHeadPat,
+} from "../src/renderer/src/pet/pet-play";
+import {
   addDrops,
   badgeOf,
   CHAT_DEFAULT,
@@ -79,7 +92,8 @@ describe("pet mood (ADR 0070)", () => {
     expect(moodOf(base)).toBe("resting");
   });
 
-  it("dozes off when nothing happens, and while the host is away", () => {
+  it("dozes off after 10 minutes of quiet, and while the host is away", () => {
+    expect(SLEEP_AFTER_MS).toBe(10 * 60_000);
     expect(moodOf({ ...base, lastActive: NOW - SLEEP_AFTER_MS })).toBe("sleeping");
     expect(moodOf({ ...base, online: false })).toBe("sleeping");
     expect(moodOf({ ...base, working: 1, lastActive: NOW - SLEEP_AFTER_MS })).toBe("working");
@@ -198,7 +212,8 @@ describe("more moves (ADR 0087)", () => {
     expect(walkOf(undefined, 1)).toBeUndefined();
   });
 
-  it("fidgets every 20 to 40 seconds, never the same move twice running", () => {
+  it("fidgets every 8 to 18 seconds, never the same move twice running", () => {
+    expect(FIDGET_EVERY_MS).toEqual({ min: 8_000, max: 18_000 });
     expect(fidgetDelay(0)).toBe(FIDGET_EVERY_MS.min);
     expect(fidgetDelay(0.999)).toBeLessThan(FIDGET_EVERY_MS.max);
     for (const r of [0, 0.4, 0.99]) {
@@ -207,16 +222,96 @@ describe("more moves (ADR 0087)", () => {
     }
   });
 
-  it("plays the strongest move: walking, a wave, a jump, the mood, reading, a fidget", () => {
+  it("plays the strongest move: drag walk, waiting, play, wave, jump, mood, reading, roam, fidget", () => {
     expect(clipOf({ mood: "waiting", walk: "walkLeft", hello: true })).toBe("walkLeft");
+    expect(clipOf({ mood: "waiting", play: "celebrate", hello: true })).toBe("waiting");
+    expect(clipOf({ mood: "resting", play: "celebrate", hello: true })).toBe("celebrate");
+    expect(clipOf({ mood: "working", play: "error" })).toBe("error");
     expect(clipOf({ mood: "working", hello: true, jump: true })).toBe("hello");
     expect(clipOf({ mood: "resting", jump: true, thinking: true })).toBe("jump");
     expect(clipOf({ mood: "waiting", thinking: true })).toBe("waiting");
     expect(clipOf({ mood: "working", thinking: true })).toBe("thinking");
     expect(clipOf({ mood: "sleeping", thinking: true })).toBe("thinking");
+    expect(clipOf({ mood: "resting", roam: "walkRight", fidget: "jump" })).toBe("walkRight");
+    expect(clipOf({ mood: "working", roam: "walkRight" })).toBe("working");
     expect(clipOf({ mood: "resting", fidget: "jump" })).toBe("jump");
     expect(clipOf({ mood: "working", fidget: "jump" })).toBe("working");
     expect(clipOf({ mood: "resting" })).toBe("resting");
+  });
+});
+
+describe("playful interactions and roaming", () => {
+  it("classifies single clicks, double clicks, playful pokes, and 5-poke pouts", () => {
+    const c1 = recordClick(EMPTY_POKE, 1_000);
+    expect(c1.kind).toBe("single");
+    // A slow second click is still a normal single click (opening/closing chat).
+    const slow = recordClick(c1.tracker, 1_000 + DOUBLE_CLICK_MS + 400);
+    expect(slow.kind).toBe("single");
+    // A fast second click is a double-click (happy), followed by pokes, then pout on the 5th.
+    const c2 = recordClick(c1.tracker, 1_150);
+    expect(c2.kind).toBe("double");
+    const c3 = recordClick(c2.tracker, 1_450);
+    expect(c3.kind).toBe("poke");
+    const c4 = recordClick(c3.tracker, 1_750);
+    expect(c4.kind).toBe("poke");
+    const c5 = recordClick(c4.tracker, 2_050);
+    expect(c5.kind).toBe("pout");
+    expect(c5.tracker).toEqual(EMPTY_POKE);
+    // Clicks outside POKE_WINDOW_MS expire cleanly.
+    const fresh = recordClick(c4.tracker, 2_050 + POKE_WINDOW_MS + 100);
+    expect(fresh.kind).toBe("single");
+  });
+
+  it("detects horizontal head-pat rubbing, ignores the lower body, and enforces cooldown", () => {
+    const band = headPatBand(121, 208);
+    expect(band).toEqual({ minY: 0, maxY: 68 });
+    // Shorter figure like Clawd shifts the head band down to match its face center.
+    const clawdBand = headPatBand(121, 208, { centerY: 138, zoom: 0.62 });
+    expect(clawdBand.minY).toBeGreaterThan(20);
+    expect(clawdBand.maxY).toBeGreaterThan(80);
+
+    // Rubbing on the feet never triggers.
+    let s = EMPTY_PAT;
+    for (const [i, x] of [30, 55, 30, 55, 30, 55].entries()) {
+      const res = stepHeadPat(s, x, 110, 1_000 + i * 80, band);
+      expect(res.triggered).toBe(false);
+      s = res.state;
+    }
+
+    // Rubbing across the head triggers once 3 direction flips and travel threshold are met.
+    let triggered = false;
+    let triggeredAt = 0;
+    s = EMPTY_PAT;
+    for (const [i, x] of [35, 62, 34, 64, 34].entries()) {
+      const t = 5_000 + i * 90;
+      const res = stepHeadPat(s, x, 30, t, band);
+      s = res.state;
+      if (res.triggered) {
+        triggered = true;
+        triggeredAt = t;
+      }
+    }
+    expect(triggered).toBe(true);
+    // Cooldown prevents immediate re-trigger.
+    for (const [i, x] of [35, 62, 34, 64, 34].entries()) {
+      const res = stepHeadPat(s, x, 30, triggeredAt + 500 + i * 90, band);
+      expect(res.triggered).toBe(false);
+      s = res.state;
+    }
+    expect(s.cooldownUntil).toBe(triggeredAt + PAT_COOLDOWN_MS);
+  });
+
+  it("plans strolls within configured distance and builds typed play reactions", () => {
+    const left = planRoam(0.2, 0, 0.1);
+    expect(left).toEqual({ direction: "walkLeft", distance: ROAM_DISTANCE.min, waveAfter: true });
+    const right = planRoam(0.8, 0.999, 0.9);
+    expect(right.direction).toBe("walkRight");
+    expect(right.distance).toBeLessThan(ROAM_DISTANCE.max);
+    expect(right.waveAfter).toBe(false);
+    expect(reactionFor("pat", 1, 0).clip).toBe("celebrate");
+    expect(reactionFor("happy", 2, 0.5).clip).toBe("celebrate");
+    expect(reactionFor("pout", 3, 0.9).clip).toBe("error");
+    expect(reactionFor("poke", 4, 0.2).clip).toBe("jump");
   });
 });
 

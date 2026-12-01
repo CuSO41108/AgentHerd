@@ -82,7 +82,7 @@ export function thinkingOf(
 /** The small moves an idle pet makes now and then, never the same twice in a row. */
 export const FIDGETS = ["hello", "jump", "thinking"] as const satisfies readonly Clip[];
 export type Fidget = (typeof FIDGETS)[number];
-export const FIDGET_EVERY_MS = { min: 20_000, max: 40_000 } as const;
+export const FIDGET_EVERY_MS = { min: 8_000, max: 18_000 } as const;
 /** How long a fidget plays: one wave, one jump, a short read. */
 export const FIDGET_MS: Record<Fidget, number> = {
   hello: 2 * HELLO_MS,
@@ -115,17 +115,22 @@ export function walkOf(
 export function clipOf(i: {
   mood: Mood;
   walk?: "walkRight" | "walkLeft" | undefined;
+  play?: "celebrate" | "error" | "jump" | undefined;
   hello?: boolean;
   jump?: boolean;
   thinking?: boolean;
+  roam?: "walkRight" | "walkLeft" | undefined;
   fidget?: Fidget | undefined;
 }): Clip {
   if (i.walk !== undefined) return i.walk;
+  if (i.mood === "waiting") return "waiting";
+  if (i.play !== undefined) return i.play;
   if (i.hello === true) return "hello";
   if (i.jump === true) return "jump";
   // Asking for approval, cheering a finished task or a failure say more than thinking does.
-  if (i.mood === "waiting" || i.mood === "celebrate" || i.mood === "error") return i.mood;
+  if (i.mood === "celebrate" || i.mood === "error") return i.mood;
   if (i.thinking === true) return "thinking";
+  if (i.mood === "resting" && i.roam !== undefined) return i.roam;
   if (i.mood === "resting" && i.fidget !== undefined) return i.fidget;
   return i.mood;
 }
