@@ -63,6 +63,34 @@ export function fitDrag(window: Rect, area: Rect) {
   };
 }
 
+/** Margin kept from the left and right screen edges while the pet strolls by itself. */
+export const ROAM_MARGIN = 16;
+
+/**
+ * Moves the pet's bottom-right corner sideways by `dx` inside its screen's work area, staying
+ * `margin` px clear of both edges so autonomous strolling never leaves the screen or tucks it.
+ * Never pulls backward if the corner already sits inside the margin.
+ */
+export function stepRoam(
+  right: number,
+  width: number,
+  area: Rect,
+  dx: number,
+  margin = ROAM_MARGIN,
+): { right: number; moved: number; blocked: boolean } {
+  if (dx === 0) return { right, moved: 0, blocked: false };
+  const minRight = Math.min(area.x + area.width, area.x + width + margin);
+  const maxRight = Math.max(minRight, area.x + area.width - margin);
+  if (dx > 0) {
+    const target = Math.min(maxRight, Math.round(right + dx));
+    if (target <= right) return { right, moved: 0, blocked: true };
+    return { right: target, moved: target - right, blocked: target >= maxRight };
+  }
+  const target = Math.max(minRight, Math.round(right + dx));
+  if (target >= right) return { right, moved: 0, blocked: true };
+  return { right: target, moved: target - right, blocked: target <= minRight };
+}
+
 /**
  * The edge a drop tucks at when the pointer kept pushing past it: the pet itself stays on the
  * screen while dragged, so the push stands for "more than a third of the figure past the edge".

@@ -1,33 +1,37 @@
 // The figures that come with the app. Each is an atlas of 192×208 cells laid out as in sprite.ts,
-// cut from community Codex pet sprite sheets: two from llm-pet (ADR 0070) and sixteen anime
-// figures from awesome-codex-pet (ADR 0092). None of them is under AgentHerd's MIT license; where
-// each comes from is below and in figures/NOTICE.md.
+// cut from community Codex pet sprite sheets: two from llm-pet (ADR 0070), thirteen from
+// awesome-codex-pet (Clawd plus twelve anime figures, ADR 0092), and two from Petdex. None of them
+// is under AgentHerd's MIT license; where each comes from is below and in figures/NOTICE.md.
 
 import type { PetFigure } from "@agentherd/host/api";
 import bocchiAtlas from "./figures/bocchi.webp";
 import chiikawaAtlas from "./figures/chiikawa.webp";
 import claudeAtlas from "./figures/claude.webp";
+import clawdAtlas from "./figures/clawd.webp";
 import deepseekAtlas from "./figures/deepseek.webp";
 import emiliaAtlas from "./figures/emilia.webp";
 import frierenAtlas from "./figures/frieren.webp";
 import hachiwareAtlas from "./figures/hachiware.webp";
-import hanliAtlas from "./figures/hanli.webp";
 import kitaAtlas from "./figures/kita.webp";
-import luoxiaoheiAtlas from "./figures/luoxiaohei.webp";
 import mikotoAtlas from "./figures/mikoto.webp";
 import mikuAtlas from "./figures/miku.webp";
+import mutsumiAtlas from "./figures/mutsumi.webp";
 import nijikaAtlas from "./figures/nijika.webp";
 import rezeAtlas from "./figures/reze.webp";
 import ryoAtlas from "./figures/ryo.webp";
-import toothlessAtlas from "./figures/toothless.webp";
-import tushansusuAtlas from "./figures/tushansusu.webp";
-import wukongAtlas from "./figures/wukong.webp";
+import sakikoAtlas from "./figures/sakiko.webp";
+import tomoriAtlas from "./figures/tomori.webp";
 
 export interface Figure {
   name: string;
   /** The work the character comes from; none for figures of a model. */
   work?: string;
   atlas: string;
+  /**
+   * Face center (in 192×208 cell pixels) and zoom multiplier for circular crops (chat avatar and
+   * folded dot). Needed for shorter figures that sit low in the cell.
+   */
+  head?: { centerY: number; zoom: number };
   /** Who made the sprite sheet, and how ("绘制", "用 AI 生成", …), as its source says. */
   author: string;
   made: string;
@@ -40,6 +44,7 @@ export interface Figure {
 
 const LLM_PET = "https://github.com/savanna0425/llm-pet/tree/main/pets/";
 const AWESOME = "https://github.com/legeling/awesome-codex-pet/tree/main/pets/";
+const PETDEX = "https://petdex.dev/pets/";
 
 const llmPet = (name: string, atlas: string, folder: string): Figure => ({
   name,
@@ -59,10 +64,12 @@ const awesome = (
   folder: string,
   terms = "CC BY-NC 4.0，署名，仅限非商用",
   made = "用 AI 生成",
+  head?: Figure["head"],
 ): Figure => ({
   name,
   work,
   atlas,
+  ...(head === undefined ? {} : { head }),
   author,
   made,
   project: "awesome-codex-pet",
@@ -70,9 +77,40 @@ const awesome = (
   terms,
 });
 
+const petdex = (
+  name: string,
+  work: string,
+  atlas: string,
+  author: string,
+  slug: string,
+  terms = "署名，仅限非商用",
+  made = "制作的同人像素图",
+  head?: Figure["head"],
+): Figure => ({
+  name,
+  work,
+  atlas,
+  ...(head === undefined ? {} : { head }),
+  author,
+  made,
+  project: "Petdex",
+  link: PETDEX + slug,
+  terms,
+});
+
 export const FIGURES: Record<PetFigure, Figure> = {
   deepseek: llmPet("大肥鱼", deepseekAtlas, "deepseek-chibi"),
   claude: llmPet("Claude 娘", claudeAtlas, "claude-chibi"),
+  clawd: awesome(
+    "Clawd",
+    "Claude Code",
+    clawdAtlas,
+    "godxxy1229",
+    "clawd--godxxy1229",
+    "仅限非商用",
+    "手工矢量重绘",
+    { centerY: 138, zoom: 0.62 },
+  ),
   frieren: awesome(
     "芙莉莲",
     "葬送的芙莉莲",
@@ -152,6 +190,7 @@ export const FIGURES: Record<PetFigure, Figure> = {
     "chiikawa--godxxy1229",
     "仅限非商用",
     "手工矢量重绘",
+    { centerY: 112, zoom: 0.8 },
   ),
   hachiware: awesome(
     "小八",
@@ -161,45 +200,28 @@ export const FIGURES: Record<PetFigure, Figure> = {
     "hachiware--godxxy1229",
     "仅限非商用",
     "手工矢量重绘",
+    { centerY: 118, zoom: 0.8 },
   ),
-  toothless: awesome(
-    "无牙仔",
-    "驯龙高手",
-    toothlessAtlas,
-    "legeling",
-    "toothless--legeling",
+  tomori: petdex("高松灯", "MyGO!!!!!", tomoriAtlas, "桜 八.", "tomori"),
+  sakiko: awesome(
+    "丰川祥子",
+    "Ave Mujica",
+    sakikoAtlas,
+    "法隆",
+    "togawa-sakiko--enclairfarron",
     "仅限非商用",
   ),
-  luoxiaohei: awesome(
-    "罗小黑",
-    "罗小黑战记",
-    luoxiaoheiAtlas,
-    "legeling",
-    "luo-xiaohei--legeling",
-    "CC BY-NC 4.0，署名，仅限非商用",
-  ),
-  tushansusu: awesome(
-    "涂山苏苏",
-    "狐妖小红娘",
-    tushansusuAtlas,
-    "legeling",
-    "tushan-susu--legeling",
-    "仅限非商用",
-  ),
-  hanli: awesome("韩立", "凡人修仙传", hanliAtlas, "legeling", "han-li--legeling", "仅限非商用"),
-  wukong: awesome(
-    "孙悟空",
-    "大闹天宫",
-    wukongAtlas,
-    "legeling",
-    "classic-wukong--legeling",
-    "仅限非商用",
-  ),
+  mutsumi: petdex("若叶睦", "Ave Mujica", mutsumiAtlas, "跡 雫.", "mutsumi"),
 };
+
+/** Falls back to the default figure if an older host sends a removed or unknown id. */
+export function figureOf(figure: PetFigure | string | undefined): Figure {
+  return (figure !== undefined ? FIGURES[figure as PetFigure] : undefined) ?? FIGURES.deepseek;
+}
 
 /** One line on where a figure comes from, shown under the choice. */
 export function creditOf(figure: PetFigure): string {
-  const f = FIGURES[figure];
+  const f = figureOf(figure);
   const who = f.work === undefined ? f.name : `${f.name}（${f.work}）`;
   const rights = f.work === undefined ? "" : "；角色版权归原作";
   return `${who}：${f.author} ${f.made}，来自 ${f.project}，${f.terms}${rights}`;

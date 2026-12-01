@@ -2,7 +2,7 @@
 // under it (ADR 0070, ADR 0092). Used by 设置 → 桌宠 and by the first run.
 
 import { PET_FIGURES, type PetFigure } from "@agentherd/host/api";
-import { creditOf, FIGURES } from "../pet/figures";
+import { creditOf, FIGURES, figureOf } from "../pet/figures";
 import { ATLAS, CELL } from "../pet/sprite";
 
 export function FigurePicker({
@@ -18,7 +18,7 @@ export function FigurePicker({
 }) {
   const width = Math.round(CELL.width * scale);
   const height = Math.round(CELL.height * scale);
-  const chosen = FIGURES[figure];
+  const chosen = figureOf(figure);
   return (
     <div className="flex flex-col gap-3">
       <div

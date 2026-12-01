@@ -53,3 +53,9 @@ dots do not bounce, as before.
 ## Tests
 
 `apps/desktop/test/pet-state.test.ts` ("more moves (ADR 0087)", "pet frames").
+
+## Changed 2026-12-01
+
+[ADR 0109](0109-the-pet-plays-and-strolls.md) reverses item 8: a calm pet now takes short strolls
+on its own (设置 → 桌宠 → 「自由走动」 turns them off). Small moves come every 8 to 18 s instead of
+20 to 40 s, and a click or head pat has its own reaction.

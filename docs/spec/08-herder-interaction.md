@@ -282,3 +282,15 @@ at the edge before the page loads and shows the resting pose immediately.
 A folded pet keeps the edge strip described in ADR 0080. On macOS the window
 ignores clicks on transparent pixels only while it grips an edge; elsewhere it
 takes every click, as before.
+
+### Desktop pet play and strolls
+
+ADR 0109. A single click on the figure opens or closes the conversation after 260 ms. A double
+click, a third and fourth quick click, or rubbing the pointer left and right over its head give a
+short reaction (a cheer, a small jump, a line in a bubble) and leave the conversation alone; five
+clicks within 2.8 s make it crouch and pout. A calm pet (resting, conversation closed, not under
+the pointer, not dragged, not tucked) sometimes strolls 96 to 220 px sideways instead of a small
+move. Main moves the window, keeps it 16 px inside the left and right edges of the work area and
+saves its corner when the stroll ends. 设置 → 桌宠 → 「自由走动」 (`pet.roam`, on by default) turns
+strolls off; 「减少动态效果」 in the system stops them too. Waiting for the owner always shows over
+a reaction.

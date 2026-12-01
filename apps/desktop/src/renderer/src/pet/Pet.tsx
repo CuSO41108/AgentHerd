@@ -29,11 +29,29 @@ import type { PetPose, PetRegion, PetRoom } from "../../../shared/bridge";
 import { isQuiet, quietLine } from "../../../shared/pet-notify";
 import type { PetArm } from "../../../shared/pet-shortcuts";
 import { devOpen } from "../dev-bridge";
-import { FIGURES } from "./figures";
+import { figureOf } from "./figures";
 import gripArt from "./figures/poses/claude-edge.webp";
 import { gripHits } from "./grip-hits";
 import { CardView, TaskCard } from "./PetCards";
 import { LineView, Separator } from "./PetConversation";
+import {
+  DOUBLE_CLICK_MS,
+  EMPTY_PAT,
+  EMPTY_POKE,
+  type HeadPatState,
+  headPatBand,
+  type PlayKind,
+  type PlayReaction,
+  type PokeTracker,
+  planRoam,
+  ROAM_CHANCE,
+  ROAM_STEP_MS,
+  ROAM_STEP_PX,
+  type RoamPlan,
+  reactionFor,
+  recordClick,
+  stepHeadPat,
+} from "./pet-play";
 import {
   addDrops,
   badgeOf,
@@ -198,10 +216,24 @@ export function Pet() {
   const [jump, setJump] = useState(false);
   /** Walking the way the owner drags it. */
   const [walk, setWalk] = useState<"walkRight" | "walkLeft">();
+  /** Walking by itself during an autonomous stroll. */
+  const [roamWalk, setRoamWalk] = useState<"walkRight" | "walkLeft">();
+  /** Active autonomous stroll plan, cleared once done or interrupted. */
+  const [stroll, setStroll] = useState<{ id: number; plan: RoamPlan }>();
+  /** Playful reaction from double-click, head-patting, or rapid pokes. */
+  const [play, setPlay] = useState<PlayReaction>();
   /** A small idle move now and then. */
   const [fidget, setFidget] = useState<Fidget>();
   const lastFidget = useRef<Fidget | undefined>(undefined);
+  const lastWasRoam = useRef(false);
   const lastWave = useRef(0);
+  const playId = useRef(0);
+  const strollId = useRef(0);
+  const playTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const helloTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const clickTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const pokeTracker = useRef<PokeTracker>(EMPTY_POKE);
+  const patState = useRef<HeadPatState>(EMPTY_PAT);
   const [chat, setChat] = useState<ChatSize>(() => readChatSize(localStorage.getItem(CHAT_KEY)));
   const [tab, setTabState] = useState<PetTab>(() => readTab(localStorage.getItem(TAB_KEY)));
   /** New lines that came while another page was shown. */
@@ -367,21 +399,89 @@ export function Pet() {
     if (open) setUnread(0);
   }, [open]);
 
+  const waveOnce = useCallback((ms = HELLO_MS) => {
+    clearTimeout(helloTimer.current);
+    setHello(true);
+    helloTimer.current = setTimeout(() => setHello(false), ms);
+  }, []);
+
+  const triggerPlay = useCallback((kind: PlayKind) => {
+    const next = reactionFor(kind, ++playId.current, Math.random());
+    clearTimeout(playTimer.current);
+    setLastActive(Date.now());
+    setStroll(undefined);
+    setRoamWalk(undefined);
+    setFidget(undefined);
+    setPlay(next);
+    playTimer.current = setTimeout(() => {
+      setPlay((cur) => (cur?.id === next.id ? undefined : cur));
+    }, next.durationMs);
+  }, []);
+
+  useEffect(
+    () => () => {
+      clearTimeout(playTimer.current);
+      clearTimeout(helloTimer.current);
+      clearTimeout(clickTimer.current);
+    },
+    [],
+  );
+
+  // Urgent approvals always take priority over playful reactions and roaming.
+  useEffect(() => {
+    if (mood !== "waiting") return;
+    clearTimeout(playTimer.current);
+    setPlay(undefined);
+    setStroll(undefined);
+    setRoamWalk(undefined);
+  }, [mood]);
+
   // The Herder is working on a reply: the pet reads, with a "…" bubble (ADR 0087).
   const thinking = thinkingOf(view.history, remainingSays(pendingSays, view.history).length, now);
 
-  // Now and then a calm pet waves, jumps or reads a little; never the same move twice running.
-  const calm = mood === "resting" && !thinking && !collapsed;
+  // Autonomous roaming only runs when awake, calm, free on the desktop and untouched.
+  const roamAllowed =
+    settings?.roam !== false &&
+    !open &&
+    !hover &&
+    !dragging &&
+    walk === undefined &&
+    play === undefined &&
+    !hello &&
+    !jump &&
+    pose?.side == null;
+  const roamAllowedRef = useRef(roamAllowed);
+  roamAllowedRef.current = roamAllowed;
+
+  // Now and then a calm pet waves, jumps, reads or takes a short stroll along its area.
+  const calm = mood === "resting" && !thinking && !collapsed && play === undefined;
+  const idleReady = calm && stroll === undefined;
   useEffect(() => {
-    if (!calm) {
+    if (!idleReady) {
       setFidget(undefined);
       return;
     }
     let timer: ReturnType<typeof setTimeout>;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const wait = () => {
-      timer = setTimeout(play, fidgetDelay(Math.random()));
+      timer = setTimeout(playIdle, fidgetDelay(Math.random()));
     };
-    const play = () => {
+    const playIdle = () => {
+      if (
+        !still &&
+        roamAllowedRef.current &&
+        bridge.pet?.roamStep !== undefined &&
+        !lastWasRoam.current &&
+        Math.random() < ROAM_CHANCE
+      ) {
+        lastWasRoam.current = true;
+        setStroll({
+          id: ++strollId.current,
+          plan: planRoam(Math.random(), Math.random(), Math.random()),
+        });
+        return;
+      }
+      lastWasRoam.current = false;
       const f = nextFidget(lastFidget.current, Math.random());
       lastFidget.current = f;
       setFidget(f);
@@ -392,10 +492,70 @@ export function Pet() {
     };
     wait();
     return () => clearTimeout(timer);
-  }, [calm]);
+  }, [idleReady]);
+
+  // Drives one autonomous stroll step by step through main so bounds stay clamped to the screen.
+  useEffect(() => {
+    if (stroll === undefined) {
+      setRoamWalk(undefined);
+      return;
+    }
+    const step = bridge.pet?.roamStep;
+    if (!calm || !roamAllowed || step === undefined) {
+      setRoamWalk(undefined);
+      setStroll(undefined);
+      return;
+    }
+    let cancelled = false;
+    let movedAny = false;
+    const run = async () => {
+      let dir = stroll.plan.direction;
+      let walked = 0;
+      let flipped = false;
+      setRoamWalk(dir);
+      while (!cancelled && walked < stroll.plan.distance) {
+        const dx = dir === "walkRight" ? ROAM_STEP_PX : -ROAM_STEP_PX;
+        const res = await step(dx).catch(() => ({ moved: 0, blocked: true }));
+        if (cancelled) return;
+        if (res.moved === 0 && res.blocked) {
+          if (walked === 0 && !flipped) {
+            dir = dir === "walkRight" ? "walkLeft" : "walkRight";
+            flipped = true;
+            setRoamWalk(dir);
+            continue;
+          }
+          break;
+        }
+        walked += Math.abs(res.moved);
+        if (res.moved !== 0) movedAny = true;
+        if (res.blocked || walked >= stroll.plan.distance) break;
+        await new Promise((r) => setTimeout(r, ROAM_STEP_MS));
+      }
+      if (cancelled) return;
+      setRoamWalk(undefined);
+      setStroll(undefined);
+      if (movedAny) bridge.pet?.roamEnd?.();
+      if (stroll.plan.waveAfter) waveOnce(HELLO_MS);
+    };
+    void run();
+    return () => {
+      cancelled = true;
+      setRoamWalk(undefined);
+      if (movedAny) bridge.pet?.roamEnd?.();
+    };
+  }, [stroll, calm, roamAllowed, waveOnce]);
 
   // Plays the clip's frames on the figure. Writes the style directly: no React render per frame.
-  const clip: Clip = clipOf({ mood, walk, hello, jump, thinking, fidget });
+  const clip: Clip = clipOf({
+    mood,
+    walk,
+    play: play?.clip,
+    hello,
+    jump,
+    thinking,
+    roam: roamWalk,
+    fidget,
+  });
   useEffect(() => {
     if (collapsed) return;
     const animation = ANIMATIONS[clip];
@@ -517,15 +677,10 @@ export function Pet() {
     };
   }, []);
 
-  const touch = () => {
-    setLastActive(Date.now());
-    setHello(true);
-    setTimeout(() => setHello(false), 2 * HELLO_MS);
-  };
-
   const onPointerDown = (e: PointerEvent<HTMLElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
+    setStroll(undefined);
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
@@ -536,10 +691,29 @@ export function Pet() {
   };
   const onPointerMove = (e: PointerEvent<HTMLElement>) => {
     const d = drag.current;
-    if (d === undefined) return;
+    if (d === undefined) {
+      // Head-patting: rubbing horizontally across the head triggers a happy jump and hearts.
+      if (collapsed || edgeGrip !== undefined || mood === "waiting") return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const band = headPatBand(H, CELL.height, figureOf(figure).head);
+      const res = stepHeadPat(
+        patState.current,
+        e.clientX - rect.left,
+        e.clientY - rect.top,
+        Date.now(),
+        band,
+      );
+      patState.current = res.state;
+      if (res.triggered) triggerPlay("pat");
+      return;
+    }
     const dx = e.screenX - d.x;
     const dy = e.screenY - d.y;
-    if (!d.moved && Math.abs(dx) + Math.abs(dy) >= 4) d.moved = true;
+    if (!d.moved && Math.abs(dx) + Math.abs(dy) >= 4) {
+      d.moved = true;
+      clearTimeout(clickTimer.current);
+      clickTimer.current = undefined;
+    }
     // Dragged sideways, it walks that way (ADR 0087).
     if (d.moved) {
       const step = e.screenX - d.lastX;
@@ -561,18 +735,38 @@ export function Pet() {
 
   const close = () => setOpen(false);
 
-  // Pointed at, it waves; not again within ten seconds.
+  // Pointed at, it waves; not again within six seconds.
   const onFigureEnter = () => {
     const t = Date.now();
-    if (drag.current !== undefined || t - lastWave.current < 10_000) return;
+    if (drag.current !== undefined || play !== undefined || t - lastWave.current < 6_000) return;
     lastWave.current = t;
-    setHello(true);
-    setTimeout(() => setHello(false), HELLO_MS);
+    waveOnce(HELLO_MS);
+  };
+
+  const onFigureLeave = () => {
+    patState.current = { ...EMPTY_PAT, cooldownUntil: patState.current.cooldownUntil };
   };
 
   const onFigureClick = () => {
-    touch();
-    setOpen((x) => !x);
+    const nowMs = Date.now();
+    setLastActive(nowMs);
+    setStroll(undefined);
+    const outcome = recordClick(pokeTracker.current, nowMs);
+    pokeTracker.current = outcome.tracker;
+    if (outcome.kind === "single") {
+      waveOnce(2 * HELLO_MS);
+      clearTimeout(clickTimer.current);
+      clickTimer.current = setTimeout(() => {
+        clickTimer.current = undefined;
+        setOpen((x) => !x);
+      }, DOUBLE_CLICK_MS);
+      return;
+    }
+    clearTimeout(clickTimer.current);
+    clickTimer.current = undefined;
+    if (outcome.kind === "double") triggerPlay("happy");
+    else if (outcome.kind === "poke") triggerPlay("poke");
+    else triggerPlay("pout");
   };
 
   const onGripDown = (grip: Grip) => (e: PointerEvent<HTMLElement>) => {
@@ -717,7 +911,21 @@ export function Pet() {
     if (e.key === "Escape") close();
   };
 
-  const atlas = FIGURES[figure].atlas;
+  const figureInfo = figureOf(figure);
+  const atlas = figureInfo.atlas;
+  const dotScale = DOT_SCALE * (figureInfo.head?.zoom ?? 1);
+  const dotX = figureInfo.head === undefined ? -25 : (DOT - 4) / 2 - (CELL.width / 2) * dotScale;
+  const dotY =
+    figureInfo.head === undefined ? -6 : (DOT - 4) / 2 - figureInfo.head.centerY * dotScale;
+  const avatarScale = AVATAR_SCALE * (figureInfo.head?.zoom ?? 1);
+  const avatarX =
+    figureInfo.head === undefined
+      ? -CELL.width * AVATAR_SCALE * 0.27
+      : AVATAR / 2 - (CELL.width / 2) * avatarScale;
+  const avatarY =
+    figureInfo.head === undefined
+      ? -CELL.height * AVATAR_SCALE * 0.06
+      : AVATAR / 2 - figureInfo.head.centerY * avatarScale;
   const offline = !online || !view.connected;
   const suggestion = suggestionFor(view, draft, drops.length, offline);
   const badge = badgeOf(view.pending.length, unread);
@@ -809,8 +1017,8 @@ export function Pet() {
             width: DOT,
             height: DOT,
             backgroundImage: `url(${atlas})`,
-            backgroundSize: `${CELL.width * DOT_SCALE * ATLAS.columns}px ${CELL.height * DOT_SCALE * ATLAS.rows}px`,
-            backgroundPosition: `-25px ${-(ANIMATIONS[mood].row * CELL.height * DOT_SCALE) - 6}px`,
+            backgroundSize: `${CELL.width * dotScale * ATLAS.columns}px ${CELL.height * dotScale * ATLAS.rows}px`,
+            backgroundPosition: `${dotX}px ${-(ANIMATIONS[mood].row * CELL.height * dotScale) + dotY}px`,
           }}
         >
           {badge > 0 && <span className="pet-badge">{badge}</span>}
@@ -1028,8 +1236,8 @@ export function Pet() {
                 width: AVATAR,
                 height: AVATAR,
                 backgroundImage: `url(${atlas})`,
-                backgroundSize: `${CELL.width * AVATAR_SCALE * ATLAS.columns}px ${CELL.height * AVATAR_SCALE * ATLAS.rows}px`,
-                backgroundPosition: `${-CELL.width * AVATAR_SCALE * 0.27}px ${-CELL.height * AVATAR_SCALE * 0.06}px`,
+                backgroundSize: `${CELL.width * avatarScale * ATLAS.columns}px ${CELL.height * avatarScale * ATLAS.rows}px`,
+                backgroundPosition: `${avatarX}px ${avatarY}px`,
               }}
             />
             <span className="pet-who">
@@ -1121,10 +1329,12 @@ export function Pet() {
         <button
           type="button"
           aria-label="桌宠：点一下打开或关上和主管的对话"
-          title="点一下打开或关上对话"
+          title="点一下打开对话 · 双击或摸头互动"
           ref={figureEl}
           className={`pet-figure mood-${mood}`}
           onPointerDown={onPointerDown}
+          onPointerEnter={onFigureEnter}
+          onPointerLeave={onFigureLeave}
           onPointerMove={onPointerMove}
           onPointerUp={() => finishDrag(onFigureClick)}
           onPointerCancel={() => finishDrag()}
@@ -1202,11 +1412,28 @@ export function Pet() {
             <i>Z</i>
           </span>
         )}
-        {mood === "celebrate" && (
+        {mood === "celebrate" && play === undefined && (
           <span className="pet-sparkles" aria-hidden="true">
             <i>✦</i>
             <i>✦</i>
             <i>✧</i>
+          </span>
+        )}
+        {play !== undefined && !edgeGrip && (
+          <span key={play.id} className={`pet-react-bubble ${play.kind}`} aria-live="polite">
+            {play.text}
+          </span>
+        )}
+        {(play?.kind === "pat" || play?.kind === "happy") && !edgeGrip && (
+          <span className="pet-hearts" aria-hidden="true">
+            <i>♥</i>
+            <i>♡</i>
+            <i>♥</i>
+          </span>
+        )}
+        {play?.kind === "pout" && !edgeGrip && (
+          <span className="pet-pout" aria-hidden="true">
+            💧
           </span>
         )}
       </div>

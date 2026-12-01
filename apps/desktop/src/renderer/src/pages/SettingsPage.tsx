@@ -9,6 +9,7 @@ import {
   Check,
   Eye,
   FolderOpen,
+  Footprints,
   Hand,
   Info,
   Keyboard,
@@ -172,6 +173,25 @@ export function SettingsPage() {
               pick={(figure: PetFigure) => void update({ pet: { figure } })}
             />
           </div>
+          {status.pet?.roam !== undefined && (
+            <Row
+              icon={
+                <IconTile>
+                  <Footprints size={15} strokeWidth={1.75} />
+                </IconTile>
+              }
+              title="自由走动"
+              description="清醒发呆时偶尔在附近溜达几步再停下来挥手；拖到屏幕边藏起或打开对话时不会乱跑"
+              trailing={
+                <Switch
+                  label="自由走动"
+                  checked={status.pet.roam}
+                  disabled={busy}
+                  onChange={(roam) => void update({ pet: { roam } })}
+                />
+              }
+            />
+          )}
           {status.pet?.suggest !== undefined && (
             <Row
               icon={

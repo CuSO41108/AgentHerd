@@ -23,6 +23,7 @@ import {
   peekRight,
   pushedEdge,
   type Rect,
+  stepRoam,
   tuckedX,
 } from "../shared/pet-edge.ts";
 import { fileToOpen, type PictureDisk, pictureToShow } from "./open-file";
@@ -187,6 +188,41 @@ export class PetWindow {
       this.updateHitTest();
       if (d.moved) this.tellPose(w, true);
       return d.moved;
+    });
+    ipcMain.handle("pet:roam-step", (e, rawDx: unknown) => {
+      const w = this.own(e);
+      if (
+        w === undefined ||
+        typeof rawDx !== "number" ||
+        !Number.isFinite(rawDx) ||
+        this.dragFrom !== undefined ||
+        this.panel ||
+        this.edge !== undefined ||
+        this.interacting ||
+        this.hover
+      ) {
+        return { moved: 0, blocked: true };
+      }
+      const dx = clamp(rawDx, -24, 24);
+      const area = this.cornerArea();
+      const anchor = this.anchor;
+      if (area === undefined || anchor === undefined) return { moved: 0, blocked: true };
+      const step = stepRoam(anchor.right, this.size.width, area, dx);
+      if (step.moved !== 0) {
+        this.anchor = { ...anchor, right: step.right };
+        this.place(w);
+      }
+      return { moved: step.moved, blocked: step.blocked };
+    });
+    ipcMain.on("pet:roam-end", (e) => {
+      if (
+        this.own(e) !== undefined &&
+        this.anchor !== undefined &&
+        this.dragFrom === undefined &&
+        this.edge === undefined
+      ) {
+        this.saveCorner(this.anchor);
+      }
     });
     ipcMain.on(
       "pet:resize",
@@ -726,15 +762,23 @@ export class PetWindow {
         items.map((item) => ({ label: item.label, click: run[item.action] })),
       ).popup({ window: created });
     });
+    created.webContents.on("did-fail-load", (_event, code, desc, url) => {
+      console.error(`[desktop] pet window failed to load ${url}: ${desc} (${code})`);
+    });
     created.webContents.on("did-finish-load", () => {
       this.lastRoom = undefined;
       this.tellRoom(created);
       // A reloaded pet forgot its pose: tell it again on its first report.
       this.posed = false;
     });
-    if (this.opts.devUrl !== undefined)
-      void created.loadURL(new URL("pet.html", this.opts.devUrl).href);
-    else void created.loadFile(join(this.opts.rendererDir, "pet.html"));
+    const load =
+      this.opts.devUrl !== undefined
+        ? created.loadURL(new URL("pet.html", this.opts.devUrl).href)
+        : created.loadFile(join(this.opts.rendererDir, "pet.html"));
+    void Promise.resolve(load).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`[desktop] pet window load error: ${message}`);
+    });
   }
 
   private close(): void {
