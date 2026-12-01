@@ -83,6 +83,8 @@ rename, move, delete, commits, `DOCS_CHECK` only inside the folder, telling a fi
 once), `packages/core/test/e2e/tell.e2e.test.ts` (the line reaches the owner and the Herder's lines),
 `apps/desktop/test/docs.test.ts` (library tree, link targets, times, main reads only inside the
 folder). The owner's edits are committed once, after they stop (`packages/host/test/docs.test.ts`).
+`apps/desktop/test/doc-blocks.test.ts` covers the block menu: turning blocks into other kinds,
+lists joining and changing kind, duplicate, insert below, delete.
 
 ## Changed 2026-11-30: the owner edits in place
 
@@ -157,7 +159,20 @@ The causes, and what changed:
   page does not jump.
 - Bullets and list numbers are Feishu's blue (#3370ff light, #4c88ff dark). Bold words stay in
   the text colour (the owner tried a blue tint and chose black).
-- An `svg` or `html` block shown as its drawing has no grey block around it; its language and
-  「改代码」 float at the top right on hover, so a drawing reads like a picture.
+- An `svg` or `html` block shown as its drawing has no grey block around it and nothing over it
+  on hover (the owner found tools popping up over a picture odd). Its code opens from the block
+  menu (「改代码」) or a double click on an `svg` picture; then the usual code tools show.
 - Table words and headers stay whole (no 「Is / su / e」); only long inline code breaks anywhere,
   and a table too wide for the column scrolls sideways.
+- The block handle is a 24 px button with 22 px dots, centred on the block's first line (the dots
+  sat 2 px high and were small). Code blocks and `html` frames keep pointer events to themselves,
+  so the page passes the pointer on (a frame posts where the pointer is) and the handle comes to
+  them too.
+- A click on the handle opens a block menu, as in Feishu: a row that turns the block into 正文,
+  标题 1–3, a bulleted, numbered or to-do list, a quote or a code block (keeping its text), then
+  复制, 剪切, 创建副本, 在下方插入一行 and 删除, and 「改代码」 for a drawing. Each is an editor
+  transaction, so it saves like typing and ⌘Z undoes it. In a list, bullets versus numbers change
+  the whole list (it is one Markdown list) and a to-do box changes only the item; a block turned
+  into a list next to a list of the same kind joins it. While the menu is open the block is
+  picked; a key that types first puts the caret at the end of the block, so typing never
+  replaces it.

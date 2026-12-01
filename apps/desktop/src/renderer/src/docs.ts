@@ -141,7 +141,9 @@ export function readingText(chars: number): string {
 
 /** An HTML block drawn in a sandboxed frame: it reports its height to the page. */
 export function embedHtml(html: string, dark: boolean): string {
-  const size = `<script>(function(){function s(){parent.postMessage({ahDocHeight:document.documentElement.scrollHeight},"*")}new ResizeObserver(s).observe(document.documentElement);addEventListener("load",s);s();})();</script>`;
+  // The frame tells the page its height, and where the pointer is, so the page can show the
+  // block handle beside it (the page gets no pointer events from inside a frame).
+  const size = `<script>(function(){function s(){parent.postMessage({ahDocHeight:document.documentElement.scrollHeight},"*")}new ResizeObserver(s).observe(document.documentElement);addEventListener("load",s);s();addEventListener("pointermove",function(e){parent.postMessage({ahDocPointer:[e.clientX,e.clientY]},"*")},{passive:true});})();</script>`;
   // The frame takes the page's colour scheme; otherwise Chromium paints it white in dark mode.
   const style = `<style>:root{color-scheme:${dark ? "dark" : "light"}}html,body{margin:0;font-family:-apple-system,"PingFang SC",sans-serif;color:${dark ? "#e8e8e8" : "#141414"};background:transparent}</style>`;
   return /<html[\s>]/i.test(html)

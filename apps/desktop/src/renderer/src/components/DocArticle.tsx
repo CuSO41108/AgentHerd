@@ -6,6 +6,9 @@
 import "@milkdown/crepe/theme/common/style.css";
 import type { DocView } from "@agentherd/host/api";
 import { Crepe } from "@milkdown/crepe";
+import { editorViewCtx } from "@milkdown/kit/core";
+import { NodeSelection } from "@milkdown/kit/prose/state";
+import type { EditorView } from "@milkdown/kit/prose/view";
 import {
   Check,
   ChevronRight,
@@ -19,9 +22,15 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { docTarget, embedHtml, readingText, slug, whenText } from "../docs";
 import { errorText, host } from "../store";
+import { type Block, BlockMenu } from "./DocBlockMenu";
 
 /** How long the page waits after the last keystroke before it saves. */
 const SAVE_AFTER_MS = 700;
+
+/** Tells the editor the pointer is here, as if it moved over the editor itself. */
+function pointAt(view: EditorView | undefined, x: number, y: number): void {
+  view?.dom.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y }));
+}
 
 /** Chinese labels for Crepe's menus. */
 const LABELS = {
@@ -255,6 +264,11 @@ export function DocArticle({
   const bodyEl = useRef<HTMLDivElement>(null);
   const titleEl = useRef<HTMLTextAreaElement>(null);
   const crepe = useRef<Crepe | undefined>(undefined);
+  const view = useRef<EditorView | undefined>(undefined);
+  // The block the handle stands beside, and the block menu when it is open.
+  const handleBlock = useRef<Block | undefined>(undefined);
+  const [menu, setMenu] = useState<{ block: Block; anchor: DOMRect } | undefined>();
+  const closeMenu = useCallback(() => setMenu(undefined), []);
 
   const [title, setTitle] = useState(doc.title);
   const [summary, setSummary] = useState(doc.summary ?? "");
@@ -378,6 +392,7 @@ export function DocArticle({
             // Beside the block's first line, not centred on the block and its spacing.
             getPosition: ({ active, blockDom }) => {
               blockDom.dataset.empty = String(active.node.content.size === 0);
+              handleBlock.current = { pos: active.$pos.pos, node: active.node };
               const r = active.el.getBoundingClientRect();
               const c = getComputedStyle(active.el);
               const top =
@@ -455,9 +470,40 @@ export function DocArticle({
       });
     });
     crepe.current = editor;
+    // A click on the ⋮⋮ handle (not a drag) opens the block menu. Pressing it has already
+    // selected the block (Milkdown's block plugin), so the selection names the block.
+    const onHandle = (e: MouseEvent) => {
+      const target = (e.target as Element | null)?.closest?.(
+        ".milkdown-block-handle .operation-item",
+      );
+      const v = view.current;
+      if (!target || target !== target.parentElement?.lastElementChild || v === undefined) return;
+      const sel = v.state.selection;
+      const block =
+        sel instanceof NodeSelection ? { pos: sel.from, node: sel.node } : handleBlock.current;
+      if (block !== undefined) setMenu({ block, anchor: target.getBoundingClientRect() });
+    };
+    // A double click on a drawing shows its code.
+    const onDouble = (e: MouseEvent) => {
+      const target = e.target as Element | null;
+      const code = target?.closest?.(".milkdown-code-block");
+      if (!code || !target?.closest(".preview-panel")) return;
+      if (code.querySelector(":scope > .codemirror-host.hidden") === null) return;
+      code.querySelector<HTMLButtonElement>(".preview-toggle-button")?.click();
+    };
+    // A code block or drawing keeps its pointer events to itself (its node view stops them), so
+    // the block handle would not come to it; pass the pointer on to the editor.
+    const onMove = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      if (target?.closest?.(".milkdown-code-block")) pointAt(view.current, e.clientX, e.clientY);
+    };
+    el.addEventListener("click", onHandle);
+    el.addEventListener("dblclick", onDouble);
+    el.addEventListener("pointermove", onMove, true);
     void editor.create().then(() => {
       if (!live) return;
       ready = true;
+      view.current = editor.editor.ctx.get(editorViewCtx);
       // Carried text may hold unsaved typing, so what was saved stays the baseline.
       if (carried === undefined) saved.current = { ...saved.current, body: editor.getMarkdown() };
       outline();
@@ -466,6 +512,12 @@ export function DocArticle({
     return () => {
       live = false;
       frames.stop();
+      el.removeEventListener("click", onHandle);
+      el.removeEventListener("dblclick", onDouble);
+      el.removeEventListener("pointermove", onMove, true);
+      view.current = undefined;
+      handleBlock.current = undefined;
+      setMenu(undefined);
       // Leaving with changes not yet saved: save them on the way out.
       if (pending.current) void keepSave.current();
       void Promise.resolve(flight.current).then(() => {
@@ -540,9 +592,18 @@ export function DocArticle({
     return () => el.removeEventListener("click", onClick);
   }, [root, onOpenDoc]);
 
-  // HTML frames tell their height; ⌘S saves now; leaving the window saves too.
+  // HTML frames tell their height and the pointer; ⌘S saves now; leaving the window saves too.
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
+      const at = (e.data as { ahDocPointer?: unknown } | null)?.ahDocPointer;
+      if (Array.isArray(at) && typeof at[0] === "number" && typeof at[1] === "number") {
+        for (const frame of bodyEl.current?.querySelectorAll("iframe") ?? []) {
+          if (frame.contentWindow !== e.source) continue;
+          const r = frame.getBoundingClientRect();
+          pointAt(view.current, r.left + at[0], r.top + at[1]);
+        }
+        return;
+      }
       const h = (e.data as { ahDocHeight?: unknown } | null)?.ahDocHeight;
       if (typeof h !== "number" || h <= 0) return;
       for (const frame of bodyEl.current?.querySelectorAll("iframe") ?? []) {
@@ -728,6 +789,14 @@ export function DocArticle({
           <div className="ah-doc-body" ref={bodyEl} />
         </article>
       </div>
+      {menu !== undefined && view.current !== undefined && (
+        <BlockMenu
+          view={view.current}
+          block={menu.block}
+          anchor={menu.anchor}
+          onClose={closeMenu}
+        />
+      )}
     </div>
   );
 }

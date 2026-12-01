@@ -637,9 +637,9 @@
 }
 
 /*
- * Block handle, like Feishu's: one small drag handle right beside the block, on its first line,
- * shown at once (no sliding). The 「+」 shows only on an empty line (`data-empty`, set when the
- * handle is placed).
+ * Block handle, like Feishu's: one drag handle right beside the block, centred on its first line,
+ * shown at once (no sliding). A click opens the block menu. The 「+」 shows only on an empty line
+ * (`data-empty`, set when the handle is placed).
  */
 .ah-doc-body .milkdown .milkdown-block-handle {
   gap: 0;
@@ -650,10 +650,13 @@
   display: none;
 }
 .ah-doc-body .milkdown .milkdown-block-handle .operation-item {
-  width: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
   height: 24px;
-  padding: 2px;
-  border-radius: 4px;
+  padding: 0;
+  border-radius: 6px;
   cursor: grab;
 }
 .ah-doc-body .milkdown .milkdown-block-handle[data-empty="true"] .operation-item:first-child {
@@ -662,13 +665,28 @@
 .ah-doc-body .milkdown .milkdown-block-handle .operation-item:hover {
   background: var(--color-hover);
 }
+.ah-doc-body .milkdown .milkdown-block-handle .operation-item > * {
+  display: flex;
+}
 .ah-doc-body .milkdown .milkdown-block-handle .operation-item svg {
-  width: 16px;
-  height: 16px;
-  fill: var(--color-ink-muted);
+  width: 22px;
+  height: 22px;
+  fill: var(--color-ink-dim);
 }
 .ah-doc-body .milkdown .milkdown-block-handle .operation-item:hover svg {
   fill: var(--color-ink);
+}
+
+/* A block picked with its handle (the block menu is open, or it is being dragged). */
+.ah-doc-body .milkdown .ProseMirror .ProseMirror-selectednode {
+  outline: none;
+  border-radius: 4px;
+  background-color: color-mix(in srgb, var(--color-accent) 9%, transparent);
+}
+/* A picked code block or drawing: a thin ring on its grey box, not around its spacing. */
+.ah-doc-body .milkdown .milkdown-code-block.selected {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--color-accent) 55%, transparent);
 }
 
 /* Menus: the app's popover look. */
@@ -861,8 +879,8 @@
 }
 /*
  * A drawing shown as its picture (an svg or html block with its code folded) sits on the page
- * like a picture, as in Feishu: no grey block, the language and 「改代码」 float at the top right
- * on hover.
+ * like a picture, as in Feishu: no grey block and nothing over it on hover. Its code opens from
+ * the block menu (改代码) or a double click; then the usual code tools show.
  */
 .ah-doc-body .milkdown .milkdown-code-block:has(> .codemirror-host.hidden) {
   position: relative;
@@ -870,23 +888,7 @@
   background: transparent;
 }
 .ah-doc-body .milkdown .milkdown-code-block:has(> .codemirror-host.hidden) .tools {
-  position: absolute;
-  top: 10px;
-  right: 8px;
-  z-index: 1;
-  min-height: 0;
-  padding: 2px 4px 2px 10px;
-  border-radius: 7px;
-  background: var(--color-surface);
-  box-shadow: var(--ah-shadow-popover);
-  opacity: 0;
-  transition: opacity 0.12s;
-}
-.ah-doc-body
-  .milkdown
-  .milkdown-code-block:has(> .codemirror-host.hidden):is(:hover, :focus-within)
-  .tools {
-  opacity: 1;
+  display: none;
 }
 .ah-doc-body .milkdown .milkdown-code-block:has(> .codemirror-host.hidden) .preview-panel {
   margin-top: 0;
@@ -1061,4 +1063,67 @@
   .ah-doc-toc-list button.on {
     border-left-color: var(--color-accent);
   }
+}
+
+/*
+ * The block menu (components/DocBlockMenu.tsx), opened from a block's handle like Feishu's: a row
+ * of kinds to turn the block into, then the actions. It lives on <body>, outside the page.
+ */
+.ah-block-menu {
+  position: fixed;
+  z-index: 1000;
+  width: 264px;
+  padding: 6px;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  background: var(--color-surface);
+  box-shadow: var(--ah-shadow-popover);
+  color: var(--color-ink);
+  font-size: calc(13.5px * var(--ah-font-scale));
+  user-select: none;
+}
+.ah-block-menu-kinds {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  gap: 2px;
+}
+.ah-block-menu-kinds button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  border-radius: 6px;
+  color: var(--color-ink-muted);
+}
+.ah-block-menu-kinds button:hover {
+  background: var(--color-hover);
+  color: var(--color-ink);
+}
+.ah-block-menu-kinds button.on {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+}
+.ah-block-menu-line {
+  height: 1px;
+  margin: 6px 2px;
+  background: var(--color-line);
+}
+.ah-block-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
+  text-align: left;
+}
+.ah-block-menu-item svg {
+  color: var(--color-ink-muted);
+}
+.ah-block-menu-item:hover {
+  background: var(--color-hover);
+}
+.ah-block-menu-item.danger:hover,
+.ah-block-menu-item.danger:hover svg {
+  color: var(--color-danger-text);
 }
