@@ -235,8 +235,8 @@ export interface Following {
   waking?: boolean;
   /** The turn ended with work still running in the background: checks so far, the next one. */
   background?: { checks: number; timer?: Timer };
-  /** Text and tool calls of the current turn. */
-  turn: { text: string; toolCalls: number };
+  /** Text and tool calls of the current turn, and where the last `herd_report` call sits in them. */
+  turn: { text: string; toolCalls: number; reportedAt?: number };
   /** Reply text since the last tool call, not yet in the transcript. */
   pending?: string;
   /** Turns that ended normally; a model switch only happens before the first. */

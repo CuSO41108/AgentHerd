@@ -752,14 +752,11 @@ export class TaskRunner {
         }
         if (u.type === "tool_call" && u.toolCall !== undefined) {
           f.turn.toolCalls += 1;
-          // `herd_report` runs on mcp.sock (1 hop) while ACP `tool_call` travels 2 hops; keep them aligned.
-          if (
-            f.report !== undefined &&
-            f.reportAt === f.turn.toolCalls - 1 &&
-            /(?:^|[:/_])herd_report$/.test(u.toolCall.command ?? u.toolCall.title)
-          ) {
-            f.reportAt = f.turn.toolCalls;
-          }
+          // The report itself arrives on mcp.sock (1 hop) while ACP `tool_call` travels 2 hops, so
+          // the two counters cannot be compared across the turn. Note where the call sits in the
+          // ACP stream instead: a call after it means the agent went on working.
+          if (isReport(u.toolCall.command ?? u.toolCall.title))
+            f.turn.reportedAt = f.turn.toolCalls;
           flushReply(ctx, f);
           ctx.store.addTranscript(sessionId, "tool", u.toolCall.command ?? u.toolCall.title, {
             id: u.toolCallId ?? "",
@@ -959,7 +956,7 @@ export class TaskRunner {
     if (
       !f.finished ||
       report?.state !== "progress" ||
-      f.reportAt !== f.turn.toolCalls ||
+      reportHeld(f) === false ||
       checks >= BACKGROUND_MAX_CHECKS
     ) {
       return false;
@@ -1119,6 +1116,23 @@ export class TaskRunner {
       throw error;
     }
   }
+}
+
+/** Whether an ACP `tool_call` is one of the agent's `herd_report` calls. */
+function isReport(name: string): boolean {
+  return /(?:^|[:/_])herd_report$/.test(name);
+}
+
+/**
+ * Whether the turn's last report is its last tool call: nothing ran after it. The ACP stream
+ * says so when it carried the report's own call. When it did not (an agent that runs MCP tools
+ * without reporting each one), the counters recorded on both sides are the only witness.
+ */
+export function reportHeld(f: Following): boolean {
+  if (f.report === undefined) return false;
+  const at = f.turn.reportedAt;
+  if (at !== undefined) return at === f.turn.toolCalls;
+  return f.reportAt === f.turn.toolCalls;
 }
 
 /** A task that was in the middle of work: running a turn, waiting, or not yet reported done. */
