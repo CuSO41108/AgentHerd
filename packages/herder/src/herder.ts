@@ -18,6 +18,7 @@ import { Agent, type AgentMessage, type AgentTool, type StreamFn } from "@agenth
 import { checkHerdUi, herdUiChoices } from "@agentherd/protocol/herd-ui";
 import { guardCheck } from "@agentherd/rules";
 import { type Api, isContextOverflow, type Model } from "@earendil-works/pi-ai";
+import { CATALOG_TOOL_NAMES, catalogTools } from "./catalog-tools.ts";
 import {
   CONTEXT_STATE_KEY,
   CONTEXT_TOOL_NAMES,
@@ -33,7 +34,6 @@ import { herdUiFixPrompt, herdUiPrompt } from "./herd-ui-prompt.ts";
 import { LOOKUP_TOOL_NAMES, type LookupOptions, lookupTools } from "./lookup.ts";
 import { memoryTools, TURN_MEMORY_HEADING, turnMemory } from "./memory.ts";
 import type { TierPlacement } from "./model-guide.ts";
-import { PLUGIN_TOOL_NAMES, pluginTools } from "./plugin-tools.ts";
 import {
   accountsPrompt,
   eventsPrompt,
@@ -246,7 +246,7 @@ export class Herder implements HerderPort {
               ? []
               : memoryTools(this.host.memory, () => this.turn, this.host.embedder)),
             ...(opts.lookup === false ? [] : lookupTools(opts.lookup)),
-            ...pluginTools(this.host),
+            ...catalogTools(this.host),
           ].map(withoutMarksInArgs),
           ...this.context.tools(),
         ],
@@ -929,7 +929,6 @@ export class Herder implements HerderPort {
       return accountsPrompt({
         socials: (this.host.socialWatches?.() ?? []).map((s) => ({ name: s.name, ready: s.ready })),
         apps: this.host.apps?.() ?? [],
-        ...(this.host.plugins === undefined ? {} : { plugins: this.host.plugins.list() }),
       });
     } catch {
       return accountsPrompt({ socials: [], apps: [] });
@@ -1003,10 +1002,10 @@ export class Herder implements HerderPort {
         m.role === "toolResult" &&
         !CONTEXT_TOOL_NAMES.has(m.toolName) &&
         !LOOKUP_TOOL_NAMES.has(m.toolName) &&
-        // The Herder's plugin tools are read-only (ADR 0094).
-        !PLUGIN_TOOL_NAMES.has(m.toolName) &&
-        m.toolName !== "stock_quote" &&
-        m.toolName !== "fund_holdings",
+        // The Herder's catalog tools read only; connection_open asks and changes nothing itself.
+        !CATALOG_TOOL_NAMES.has(m.toolName) &&
+        m.toolName !== "WESTOCK_QUOTE" &&
+        m.toolName !== "DANJUAN_HOLDINGS",
     );
     this.agent.state.messages = this.agent.state.messages.slice(0, before);
     this.context.rollback(before - lead);
