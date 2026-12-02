@@ -8,6 +8,7 @@ import {
   parseReport,
   UnknownTokenError,
 } from "../src/mcp-gateway.ts";
+import { ToolCatalog } from "../src/tool-catalog.ts";
 
 function gateway() {
   const reports: [string, HerdReport][] = [];
@@ -134,16 +135,12 @@ describe("McpGateway with apps", () => {
     return { g, ran, asked, token: g.register("task-1") };
   }
 
-  it("lists herd_report and the app tools agents may use", async () => {
+  it("lists no source tool directly when there is no catalog", async () => {
     const { g, token } = withApps(true);
     const list = (await g.handle(token, call(1, "tools/list")))?.result as {
       tools: { name: string }[];
     };
-    expect(list.tools.map((t) => t.name)).toEqual([
-      "herd_report",
-      "COMPOSIO_SEARCH_TOOLS",
-      "COMPOSIO_MULTI_EXECUTE_TOOL",
-    ]);
+    expect(list.tools.map((t) => t.name)).toEqual(["herd_report"]);
   });
 
   it("runs a search without asking", async () => {
@@ -344,6 +341,154 @@ describe("McpGateway app preflight", () => {
       expect(effects).toEqual([]);
     },
   );
+});
+
+describe("McpGateway with a catalog", () => {
+  const READ: AppToolInfo = {
+    title: "Gmail: List emails",
+    toolkit: "gmail",
+    hints: { readOnly: true, create: false, update: false, destructive: false },
+  };
+  const WRITE: AppToolInfo = {
+    title: "Gmail: Send email",
+    toolkit: "gmail",
+    hints: { readOnly: false, create: true, update: false, destructive: false },
+  };
+
+  function withCatalog() {
+    const ran: [string, unknown][] = [];
+    const asked: AppCall[][] = [];
+    const apps: AppTools = {
+      list: async () => [
+        { name: "DOCS_CHECK", description: "Check a document", inputSchema: {} },
+        { name: "GMAIL_LIST_EMAILS", description: "List emails", inputSchema: {} },
+        { name: "GMAIL_SEND_EMAIL", description: "Send an email", inputSchema: {} },
+      ],
+      describe: async (slugs) => {
+        const out = new Map<string, AppToolInfo>();
+        if (slugs.includes("GMAIL_LIST_EMAILS")) out.set("GMAIL_LIST_EMAILS", READ);
+        if (slugs.includes("GMAIL_SEND_EMAIL")) out.set("GMAIL_SEND_EMAIL", WRITE);
+        return out;
+      },
+      call: async (name, args) => {
+        ran.push([name, args]);
+        return { content: [{ type: "text", text: `${name} ran` }] };
+      },
+    };
+    const catalog = new ToolCatalog([
+      { connection: "小红书", tools: () => undefined },
+      { connection: "Gmail", tools: () => apps },
+    ]);
+    const g = new McpGateway(() => {}, {
+      apps: () => apps,
+      catalog: () => catalog,
+      approve: async (_taskId, calls) => {
+        asked.push(calls);
+        return true;
+      },
+    });
+    return { g, ran, asked, token: g.register("task-1") };
+  }
+
+  const textOf = (answer: { result?: unknown } | undefined): string => {
+    const result = answer?.result as { content?: { text?: string }[]; isError?: boolean };
+    return result.content?.[0]?.text ?? "";
+  };
+
+  it("lists the fixed set, not the source's tools", async () => {
+    const { g, token } = withCatalog();
+    const list = (await g.handle(token, call(1, "tools/list")))?.result as {
+      tools: { name: string }[];
+    };
+    expect(list.tools.map((t) => t.name)).toEqual([
+      "herd_report",
+      "DOCS_CHECK",
+      "tool_search",
+      "tool_show",
+      "tool_call",
+    ]);
+  });
+
+  it("tool_search finds a tool and says which connection is off", async () => {
+    const { g, token } = withCatalog();
+    const found = await g.handle(
+      token,
+      call(1, "tools/call", { name: "tool_search", arguments: { query: "send" } }),
+    );
+    expect(textOf(found)).toContain("GMAIL_SEND_EMAIL");
+    expect(textOf(found)).toContain("write");
+    const off = await g.handle(
+      token,
+      call(2, "tools/call", { name: "tool_search", arguments: { query: "小红书" } }),
+    );
+    expect(textOf(off)).toContain("小红书");
+    expect(textOf(off)).toContain("connection_open");
+    const on = await g.handle(token, call(3, "tools/call", { name: "tool_search", arguments: {} }));
+    expect(textOf(on)).toContain("- Gmail: 3 tools");
+  });
+
+  it("tool_show explains a tool and names one that is missing", async () => {
+    const { g, token } = withCatalog();
+    const shown = await g.handle(
+      token,
+      call(1, "tools/call", { name: "tool_show", arguments: { name: "GMAIL_LIST_EMAILS" } }),
+    );
+    expect(textOf(shown)).toContain("read-only");
+    expect(textOf(shown)).toContain("Arguments:");
+    const missing = await g.handle(
+      token,
+      call(2, "tools/call", { name: "tool_show", arguments: { name: "NOPE" } }),
+    );
+    expect(textOf(missing)).toContain("no tool or skill named NOPE");
+    expect((missing?.result as { isError?: boolean } | undefined)?.isError).toBe(true);
+  });
+
+  it("tool_call hands every call to the same pipeline, hints and all", async () => {
+    const { g, token, ran, asked } = withCatalog();
+    const read = await g.handle(
+      token,
+      call(1, "tools/call", {
+        name: "tool_call",
+        arguments: { name: "GMAIL_LIST_EMAILS", args: {} },
+      }),
+    );
+    expect(textOf(read)).toBe("GMAIL_LIST_EMAILS ran");
+    const write = await g.handle(
+      token,
+      call(2, "tools/call", {
+        name: "tool_call",
+        arguments: { name: "GMAIL_SEND_EMAIL", args: { to: "a@b.c" } },
+      }),
+    );
+    expect(textOf(write)).toBe("GMAIL_SEND_EMAIL ran");
+    // The gateway does not decide: `approveAppCalls` runs the read-only rule and keeps reads off
+    // the owner's screen.
+    expect(asked.map((calls) => calls.map((c) => c.slug))).toEqual([
+      ["GMAIL_LIST_EMAILS"],
+      ["GMAIL_SEND_EMAIL"],
+    ]);
+    expect(asked[0]?.[0]?.hints?.readOnly).toBe(true);
+    expect(asked[1]?.[0]?.hints?.create).toBe(true);
+    expect(ran).toEqual([
+      ["GMAIL_LIST_EMAILS", {}],
+      ["GMAIL_SEND_EMAIL", { to: "a@b.c" }],
+    ]);
+  });
+
+  it("tool_call refuses the entry tools and unknown names", async () => {
+    const { g, token } = withCatalog();
+    const entry = await g.handle(
+      token,
+      call(1, "tools/call", { name: "tool_call", arguments: { name: "tool_search", args: {} } }),
+    );
+    expect(textOf(entry)).toContain("called directly");
+    const unknown = await g.handle(
+      token,
+      call(2, "tools/call", { name: "tool_call", arguments: { name: "NOPE", args: {} } }),
+    );
+    expect(textOf(unknown)).toContain("no tool named NOPE");
+    expect((unknown?.result as { isError?: boolean } | undefined)?.isError).toBe(true);
+  });
 });
 
 describe("parseReport", () => {

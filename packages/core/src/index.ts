@@ -268,6 +268,32 @@ export {
 export type { StageInput, Task } from "./tasks.ts";
 export { projectName, sortForBoard, stageOf, TITLE_MAX_CHARS, taskTitle } from "./tasks.ts";
 export { CORE_TEXTS, type CoreTexts, coreTexts } from "./texts.ts";
+export type {
+  CatalogEntry,
+  CatalogFile,
+  CatalogRow,
+  CatalogShown,
+  CatalogSkill,
+  CatalogSource,
+} from "./tool-catalog.ts";
+export {
+  CALL_READ_MAX,
+  FILE_READ_MAX,
+  fileText,
+  isReadOnly,
+  resultText,
+  SEARCH_MAX,
+  SHOW_SCHEMA_MAX,
+  searchAnswer,
+  showAnswer,
+  TOOL_CALL,
+  TOOL_CALL_TOOL,
+  TOOL_SEARCH,
+  TOOL_SEARCH_TOOL,
+  TOOL_SHOW,
+  TOOL_SHOW_TOOL,
+  ToolCatalog,
+} from "./tool-catalog.ts";
 export {
   WAIT_ASK_MINUTES,
   WAIT_GIVE_UP_HOURS,

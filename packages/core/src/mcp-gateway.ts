@@ -5,6 +5,18 @@ import { randomBytes } from "node:crypto";
 import type { AppHints, ReportState } from "@agentherd/protocol";
 import type { AppCall } from "./app-calls.ts";
 import { ACK_WORDS_MAX, OWNER_WORDS_MAX, tooLong } from "./owner-text.ts";
+import {
+  fileText,
+  searchAnswer,
+  showAnswer,
+  TOOL_CALL,
+  TOOL_CALL_TOOL,
+  TOOL_SEARCH,
+  TOOL_SEARCH_TOOL,
+  TOOL_SHOW,
+  TOOL_SHOW_TOOL,
+  type ToolCatalog,
+} from "./tool-catalog.ts";
 
 export interface JsonRpcMessage {
   jsonrpc: "2.0";
@@ -158,9 +170,14 @@ export interface AppTools {
   call(name: string, args: unknown): Promise<unknown>;
 }
 
+/** The one tool of a source that stays listed by name (docs/spec/09-agent-tools.md §1b). */
+export const DOCS_CHECK_TOOL = "DOCS_CHECK";
+
 export interface GatewayOptions {
   /** The connected apps now, if any. */
   apps?: () => AppTools | undefined;
+  /** The catalog every connection's tools are read from (ADR 0110); absent → no entry tools. */
+  catalog?: () => ToolCatalog | undefined;
   /** Throws if an explicit deny must prevent a provider preflight from running. */
   checkPreflight?: (taskId: string, call: AppCall) => void;
   /** Whether the calls may run (the approval pipeline, maybe the owner). */
@@ -196,6 +213,15 @@ export function slugsOf(name: string, args: unknown): string[] | string {
   }
   return slugs;
 }
+
+/** Names an agent calls directly; `tool_call` refuses them. */
+const RESERVED = new Set([
+  HERD_REPORT_TOOL.name,
+  HERD_ACK_TOOL.name,
+  TOOL_SEARCH,
+  TOOL_SHOW,
+  TOOL_CALL,
+]);
 
 function argumentsOf(name: string, args: unknown, index: number): unknown {
   if (name !== MULTI_EXECUTE) return args;
@@ -266,7 +292,10 @@ export class McpGateway {
           tools: [
             HERD_REPORT_TOOL,
             ...(this.opts.ack === undefined ? [] : [HERD_ACK_TOOL]),
-            ...(await this.appList()),
+            ...(await this.docsTool()),
+            ...(this.opts.catalog === undefined
+              ? []
+              : [TOOL_SEARCH_TOOL, TOOL_SHOW_TOOL, TOOL_CALL_TOOL]),
           ],
         });
       case "tools/call": {
@@ -278,6 +307,9 @@ export class McpGateway {
           const why = this.opts.ack(taskId, text.trim().slice(0, ACK_MAX));
           return answer(why === undefined ? toolText("sent") : toolText(why, true));
         }
+        if (params.name === TOOL_SEARCH) return answer(await this.search(params.arguments));
+        if (params.name === TOOL_SHOW) return answer(await this.show(params.arguments));
+        if (params.name === TOOL_CALL) return answer(await this.toolCall(taskId, params.arguments));
         if (params.name !== HERD_REPORT_TOOL.name) {
           return answer(await this.callApp(taskId, params.name, params.arguments));
         }
@@ -295,24 +327,95 @@ export class McpGateway {
     }
   }
 
-  private async appList(): Promise<McpTool[]> {
+  /** `DOCS_CHECK`, the one source tool a task still sees by name. */
+  private async docsTool(): Promise<McpTool[]> {
     const apps = this.opts.apps?.();
     if (apps === undefined) return [];
     try {
-      const tools = await apps.list();
-      return tools.filter(
-        (t) =>
-          t.name !== HERD_REPORT_TOOL.name &&
-          t.name !== HERD_ACK_TOOL.name &&
-          !HIDDEN_META.has(t.name),
-      );
+      return (await apps.list()).filter((t) => t.name === DOCS_CHECK_TOOL);
     } catch {
       return [];
     }
   }
 
-  private async callApp(taskId: string, name: unknown, args: unknown): Promise<unknown> {
-    const apps = this.opts.apps?.();
+  /** `tool_search`: names and one line each, or what is on now, or which connection is off. */
+  private async search(args: unknown): Promise<unknown> {
+    const catalog = this.opts.catalog?.();
+    if (catalog === undefined) return toolText("the catalog is not available", true);
+    const v = (args ?? {}) as { query?: unknown; toolkit?: unknown };
+    const query = typeof v.query === "string" ? v.query : "";
+    const toolkit = typeof v.toolkit === "string" && v.toolkit !== "" ? v.toolkit : undefined;
+    try {
+      const open = await catalog.openSources();
+      const found = await catalog.search(query, toolkit);
+      return toolText(
+        searchAnswer(
+          query,
+          found,
+          open,
+          found.rows.length === 0 ? catalog.offSource(query) : undefined,
+          toolkit,
+        ),
+      );
+    } catch (error) {
+      return toolText(`tool_search failed: ${(error as Error).message}`, true);
+    }
+  }
+
+  /** `tool_show`: a tool's schema and notes, or a skill's file with its digest. */
+  private async show(args: unknown): Promise<unknown> {
+    const catalog = this.opts.catalog?.();
+    if (catalog === undefined) return toolText("the catalog is not available", true);
+    const v = (args ?? {}) as { name?: unknown; path?: unknown };
+    const name = typeof v.name === "string" ? v.name : "";
+    if (name === "") return toolText("name is required", true);
+    const path = typeof v.path === "string" && v.path !== "" ? v.path : undefined;
+    try {
+      if (catalog.skills().some((s) => s.name === name)) {
+        const file = await catalog.readSkill(name, path);
+        return typeof file === "string" ? toolText(file, true) : toolText(fileText(file));
+      }
+      const shown = await catalog.show(name);
+      if (shown === undefined) {
+        return toolText(`no tool or skill named ${name}; tool_search finds one`, true);
+      }
+      return toolText(showAnswer(shown));
+    } catch (error) {
+      return toolText(`tool_show failed: ${(error as Error).message}`, true);
+    }
+  }
+
+  /** `tool_call`: one tool, decided by the same pipeline as a direct call. */
+  private async toolCall(taskId: string, args: unknown): Promise<unknown> {
+    const catalog = this.opts.catalog?.();
+    if (catalog === undefined) return toolText("the catalog is not available", true);
+    const v = (args ?? {}) as { name?: unknown; args?: unknown };
+    if (typeof v.name !== "string" || v.name === "") return toolText("name is required", true);
+    const name = v.name;
+    if (RESERVED.has(name)) {
+      return toolText(`${name} is called directly, not through tool_call`, true);
+    }
+    const entry = await catalog.entry(name).catch(() => undefined);
+    // Composio's own meta tools are not listed, and are still called by name (ADR 0110).
+    if (entry === undefined && !DIRECT_META.has(name) && name !== MULTI_EXECUTE) {
+      const off = catalog.offSource(name);
+      return toolText(
+        off === undefined
+          ? `no tool named ${name}; tool_search finds one`
+          : `no tool named ${name} because ${off} is off; connection_open turns it on`,
+        true,
+      );
+    }
+    return this.callApp(taskId, name, v.args, entry?.apps);
+  }
+
+  private async callApp(
+    taskId: string,
+    name: unknown,
+    args: unknown,
+    listed?: AppTools,
+  ): Promise<unknown> {
+    const apps = listed ?? this.opts.apps?.();
     if (typeof name !== "string" || apps === undefined || HIDDEN_META.has(name)) {
       return toolText(`unknown tool ${String(name)}`, true);
     }
