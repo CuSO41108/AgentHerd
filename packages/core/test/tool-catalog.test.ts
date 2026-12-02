@@ -183,6 +183,9 @@ describe("skills", () => {
     expect(main.sha256).toMatch(/^[0-9a-f]{64}$/);
     const ref = await catalog.readSkill("demo", "ref.md");
     expect(typeof ref === "string" ? ref : ref.text).toBe("more");
+    // Windows-shaped input names the same file as forward slashes do.
+    const slashed = await catalog.readSkill("demo", ".\\ref.md");
+    expect(typeof slashed === "string" ? slashed : slashed.text).toBe("more");
   });
 
   it("refuses a file that changed since it was read", async () => {
@@ -199,6 +202,9 @@ describe("skills", () => {
     const catalog = new ToolCatalog([{ skills: () => [skill("demo", "x")] }]);
     expect(String(await catalog.readSkill("demo", "../etc/passwd"))).toContain("relative");
     expect(String(await catalog.readSkill("demo", "/etc/passwd"))).toContain("relative");
+    expect(String(await catalog.readSkill("demo", "\\windows\\system32"))).toContain("relative");
+    expect(String(await catalog.readSkill("demo", "C:\\keys\\id_rsa"))).toContain("relative");
+    expect(String(await catalog.readSkill("demo", "refs/../../x"))).toContain("relative");
     expect(String(await catalog.readSkill("nope"))).toContain("no skill named nope");
     expect(typeof (await catalog.readSkill("demo", "missing.md"))).toBe("string");
   });

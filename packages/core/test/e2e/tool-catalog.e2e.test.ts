@@ -22,16 +22,16 @@ afterEach(async () => {
   herds = [];
 });
 
-const SLOW = `
+// One turn that ends at once: the token outlives the turn, so the tests use it after waiting.
+const SCRIPT = `
 turns:
-  - - sleep: 3000
-    - message: "Done."
+  - - message: "Done."
     - end_turn: end_turn
 `;
 
 function profile(): AgentProfile {
   const file = join(dir, "slow.yaml");
-  writeFileSync(file, SLOW);
+  writeFileSync(file, SCRIPT);
   return {
     id: "mock",
     name: "Mock",
@@ -109,9 +109,10 @@ async function until(check: () => boolean): Promise<void> {
   for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => setTimeout(r, 10));
 }
 
-/** Starts a task and hands back its MCP token. */
+/** Starts a task, lets its first turn finish, and hands back the task's MCP token. */
 async function withToken(herd: Herd, tokens: string[]) {
-  const { turn } = await herd.startTask("mock", dir, "Look around");
+  const { taskId, turn } = await herd.startTask("mock", dir, "Look around");
+  await turn;
   await until(() => tokens.length > 0);
   const token = tokens[0] as string;
   const ask = (id: number, method: string, params?: unknown) =>
@@ -122,7 +123,7 @@ async function withToken(herd: Herd, tokens: string[]) {
     ((answer?.result as { content: { text: string }[] } | undefined)?.content ?? [])
       .map((c) => c.text)
       .join("\n");
-  return { turn, ask, call, text };
+  return { taskId, ask, call, text };
 }
 
 describe("E2E-TOOL-CATALOG (ADR 0110)", () => {
@@ -180,11 +181,9 @@ describe("E2E-TOOL-CATALOG (ADR 0110)", () => {
 
   it("stops the token with the task", async () => {
     const { herd, tokens } = setup();
-    const { turn, ask } = await withToken(herd, tokens);
-    await turn;
-    const task = herd.tasks().at(-1);
-    if (task !== undefined) await herd.endTask(task.id, "test");
-    await until(() => herd.tasks().every((t) => t.stage !== "working"));
+    const { taskId, ask } = await withToken(herd, tokens);
+    expect((await ask(8, "ping"))?.result).toEqual({});
+    await herd.endTask(taskId, "test");
     expect(() => ask(9, "ping")).toThrow();
   });
 });

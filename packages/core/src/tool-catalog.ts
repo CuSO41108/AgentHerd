@@ -7,6 +7,7 @@
 
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { AppHints } from "@agentherd/protocol";
 import type { AppToolInfo, AppTools, McpTool } from "./mcp-gateway.ts";
 
@@ -301,7 +302,7 @@ export class ToolCatalog {
       const known = this.skills().map((s) => s.name);
       return `no skill named ${name}; the skills are: ${known.join(", ") || "none"}`;
     }
-    if (path !== undefined && (path.startsWith("/") || path.includes(".."))) {
+    if (path !== undefined && !isInside(path)) {
       return "a skill file is named relative to the skill's folder, without ..";
     }
     const file = path === undefined ? skill.path : beside(skill.path, path);
@@ -355,10 +356,15 @@ async function pool<T>(tasks: (() => Promise<T>)[], width: number): Promise<T[]>
   return out;
 }
 
-/** A path in a skill's folder, beside its `SKILL.md`. */
+/** Whether a path stays inside a skill's folder: relative, no `..`, no drive or root. */
+function isInside(path: string): boolean {
+  if (path.startsWith("/") || path.startsWith("\\") || /^[a-z]:/i.test(path)) return false;
+  return !path.split(/[\\/]+/).includes("..");
+}
+
+/** A path in a skill's folder, beside its `SKILL.md` (either separator, on any OS). */
 function beside(skillPath: string, path: string): string {
-  const cut = skillPath.lastIndexOf("/");
-  return `${cut === -1 ? "" : skillPath.slice(0, cut + 1)}${path.replace(/^\.\//, "")}`;
+  return join(dirname(skillPath), ...path.replace(/^\.\//, "").split(/[\\/]+/));
 }
 
 export const TOOL_SEARCH = "tool_search";
