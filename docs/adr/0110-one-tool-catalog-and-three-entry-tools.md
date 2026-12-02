@@ -36,8 +36,8 @@ tasks asking it, rather than each connection pushing its own list and its own pr
 
 1. **One catalog.** A single list holds every tool AgentHerd can run today, from every source:
    name, toolkit, one-line description, whether it is read-only, and its schema. The task gateway
-   and the Herder read the same catalog. Usage notes move into it: a source adds its paragraph to
-   its tools' descriptions instead of to the prompt.
+   and the Herder read the same catalog. A source's usage note about a tool is returned by
+   `tool_show` with that tool, so it is read when the tool is, not written into every prompt.
 2. **Three entry tools, the same for both.** `tool_search(query?, toolkit?)` finds tools by words
    in their name, toolkit or description (40 lines at most; an empty query lists the connections
    that are on now). `tool_show(name, path?)` gives one tool's full description, schema and notes,
@@ -63,8 +63,8 @@ tasks asking it, rather than each connection pushing its own list and its own pr
    connection that is already open answers `已经开着了`. There is no tool to close one: nothing
    the Herder needs to do is worth cutting off a task that is working.
 6. **One-off Herder tools retire.** `feed_read`, `stock_quote`, `fund_holdings`, `plugin_call`
-   and `plugin_skill` are replaced by the entry tools; their sources become catalog entries,
-   read-only ones first. The Herder's tool count stays about the same (minus five, plus four).
+   and `plugin_skill` are replaced by the entry tools; their sources become catalog entries like
+   every other source's. The Herder's tool count stays about the same (minus five, plus four).
    Results are cut at 20,000 characters and skills at 30,000, as today.
 7. **The prompt says which connections are open, once.** The "Connected accounts" section keeps
    one line per connection (signed in or not) and stops there; the plugin tool and skill lines go,
