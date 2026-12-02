@@ -11,6 +11,13 @@ export interface PetPose {
   animate: boolean;
 }
 
+export interface PetRoamStep {
+  /** Signed horizontal pixels actually moved. */
+  moved: number;
+  /** True when the step hit the roam margin or could not move (dragging, docked, panel open). */
+  blocked: boolean;
+}
+
 export interface PetRegion {
   x: number;
   y: number;
@@ -37,6 +44,10 @@ export interface PetBridge {
   dragMove(dx?: number, dy?: number): void;
   /** Ends the drag; resolves true when the window actually moved. */
   dragEnd(): Promise<boolean>;
+  /** Moves the pet sideways by `dx` px during an autonomous stroll. Missing in older builds. */
+  roamStep?(dx: number): Promise<PetRoamStep>;
+  /** Persists the pet's corner once an autonomous stroll stops. Missing in older builds. */
+  roamEnd?(): void;
   /** Fits the window to the pet and updates its interactive hit regions. */
   resize(
     width: number,

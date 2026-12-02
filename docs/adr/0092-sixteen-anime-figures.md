@@ -58,3 +58,10 @@ allows personal non-commercial use only and was left out for the same reason.
 - All built-in figures forbid commercial use; NOTICE.md and the README say so. A commercial build
   must drop them or get permission.
 - The characters belong to their original works; these are unofficial fan works.
+
+## Changed 2026-12-01
+
+The list of figures changed ([ADR 0109](0109-the-pet-plays-and-strolls.md)): 无牙仔, 罗小黑,
+涂山苏苏, 韩立 and 孙悟空 left; Clawd and 丰川祥子 (awesome-codex-pet) and 高松灯 and 若叶睦
+(Petdex) came in. The rules of this record still hold: only figures whose terms allow
+non-commercial redistribution, each with its source written down.

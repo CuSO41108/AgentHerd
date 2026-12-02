@@ -3,7 +3,7 @@
 import type { HostEvent, HostMethod, RemoteHost } from "@agentherd/host/api";
 import { HOST_METHODS } from "@agentherd/host/api";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
-import type { Bridge, PetPose, PetRoom } from "../shared/bridge.ts";
+import type { Bridge, PetPose, PetRoamStep, PetRoom } from "../shared/bridge.ts";
 import type { PetArm, ShortcutState } from "../shared/pet-shortcuts.ts";
 import type { Theme } from "../shared/theme.ts";
 
@@ -25,6 +25,8 @@ const bridge: Bridge = {
     dragStart: () => ipcRenderer.send("pet:drag-start"),
     dragMove: () => ipcRenderer.send("pet:drag-move"),
     dragEnd: () => ipcRenderer.invoke("pet:drag-end") as Promise<boolean>,
+    roamStep: (dx) => ipcRenderer.invoke("pet:roam-step", dx) as Promise<PetRoamStep>,
+    roamEnd: () => ipcRenderer.send("pet:roam-end"),
     resize: (width, height, regions, gripHits) =>
       ipcRenderer.send("pet:resize", width, height, regions, gripHits),
     interacting: (active) => ipcRenderer.send("pet:interacting", active),

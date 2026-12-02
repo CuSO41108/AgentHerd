@@ -1661,6 +1661,8 @@ function installFakeBridge(): void {
       dragStart: () => {},
       dragMove: () => {},
       dragEnd: async () => false,
+      roamStep: async (dx) => ({ moved: Math.round(dx), blocked: false }),
+      roamEnd: () => {},
       resize: () => {},
       interacting: () => {},
       onMouseLeave: () => () => {},

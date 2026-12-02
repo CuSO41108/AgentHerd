@@ -268,7 +268,7 @@ describe("E2E-BATCH (ADR 0056)", () => {
   });
 });
 
-describe("E2E-TASK-PUBLISH (ADR 0109)", () => {
+describe("E2E-TASK-PUBLISH (ADR 0110)", () => {
   function publishFixture() {
     const project = mkdtempSync(join(tmpdir(), "agentherd-publish-project-"));
     const remote = mkdtempSync(join(tmpdir(), "agentherd-publish-remote-"));

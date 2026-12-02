@@ -559,12 +559,14 @@ export const HERDER_WINDOWS = [64_000, 128_000, 256_000, 0] as const;
 export const DEFAULT_HERDER_WINDOW = 128_000;
 
 /**
- * The figures that come with the app: two from llm-pet (ADR 0070) and sixteen anime figures from
- * awesome-codex-pet (ADR 0092). Where each comes from is in the desktop's pet/figures.ts.
+ * The figures that come with the app: two from llm-pet (ADR 0070), thirteen from awesome-codex-pet
+ * (Clawd plus twelve anime figures, ADR 0092), and two from Petdex. Where each comes from is in the
+ * desktop's pet/figures.ts.
  */
 export const PET_FIGURES = [
   "deepseek",
   "claude",
+  "clawd",
   "frieren",
   "bocchi",
   "nijika",
@@ -576,11 +578,9 @@ export const PET_FIGURES = [
   "miku",
   "chiikawa",
   "hachiware",
-  "toothless",
-  "luoxiaohei",
-  "tushansusu",
-  "hanli",
-  "wukong",
+  "tomori",
+  "sakiko",
+  "mutsumi",
 ] as const;
 export type PetFigure = (typeof PET_FIGURES)[number];
 
@@ -622,6 +622,8 @@ export interface PetSettings {
    * input and Tab takes it (ADR 0084). One small model call per reply.
    */
   suggest: boolean;
+  /** The pet occasionally strolls along its area on screen while awake and idle. */
+  roam: boolean;
 }
 
 export const PET_ON_TOP = ["always", "busy"] as const;
@@ -642,6 +644,7 @@ export const DEFAULT_PET: PetSettings = {
   onTop: "always",
   overFullscreen: false,
   suggest: true,
+  roam: true,
 };
 
 /** `HH:MM-HH:MM`, both in 00:00–23:59; the hours may cross midnight (ADR 0079). */
