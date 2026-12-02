@@ -76,7 +76,7 @@ the owner turns on adds nothing to a session's `tools/list` and nothing to a pro
 The three cost nothing to call and never ask the owner.
 
 **Read-only is the door to the Herder.** A tool is read-only when `isReadOnly`
-(`packages/core/src/app-calls.ts`) holds: `readOnly === true` and `create`, `update` and
+(`packages/core/src/tool-catalog.ts`) holds: `readOnly === true` and `create`, `update` and
 `destructive` all `false`. A tool whose hints are unknown is not read-only. The Herder may call
 read-only tools; a task may call either kind. The Herder asking to run anything else gets a tool
 error saying to start a task: it queues no approval, because it never approves (04-herder §1).
@@ -89,11 +89,12 @@ the query names a service that is off, the answer says which one is off and that
 takes a fixed list from its own definition, so the description never changes: `资讯`, `自选股`,
 `雪球`, `小红书`, `知乎`, `企业微信`, `钉钉`, `飞书`, and `Composio` with `app` naming the
 toolkit. The Herder asks the owner first, on a card with its reason and that connection's risk
-notice; the tool answers `asked` at once and the owner's tap starts the same work as the
-应用连接 page. Only the owner accepts a risk notice, scans a code or pastes a key (never in
-chat, 06-security §2); the QR code or sign-in link goes to the owner alone. The Herder hears the
-outcome later. A connection already open answers `已经开着了`. There is no tool to close one: a
-running task may be using it.
+notice; the tool answers `asked` at once and keeps no state. The owner's answer reaches the
+Herder as a turn; on 打开 it calls `connection_open` again without `why`, which runs the same
+work as the 应用连接 page. Only the owner accepts a risk notice, scans a code or pastes a key
+(never in chat, 06-security §2); the QR code or sign-in link goes to the owner alone. A
+connection already open answers `已经开着了`. There is no tool to close one: a running task may
+be using it.
 
 **The Herder's own tools.** §2's `herd_report` and `herd_ack` stay apart from the catalog (they
 belong to one task's token). The Herder keeps its session, mailbox, memory, read, web and context
@@ -395,5 +396,5 @@ writes to tasks. For local desktop development, stage the binary with
   open connections for an empty query; `tool_show` returns a schema, and a skill whose file changed
   is refused; a read-only tool is one `isReadOnly` accepts, and every other kind, including one
   without hints, is refused for the Herder with a tool error rather than an approval card.
-- `connection_open` asks the owner once per connection (`asked`, no state change), does nothing on
+- `connection_open` asks the owner per connection (`asked`, no state change kept), does nothing on
   不用, answers `已经开着了` when open, and has no way to close one.

@@ -38,7 +38,8 @@ the Herder and `connection_open` as the Herder's way to ask for a connection. Th
   (`packages/host/src/host.ts:1019-1035`), routed per tool by `combineApps`
   (`packages/host/src/socials.ts:183`). Each source answers `list()`, `describe(slugs)` and
   `call(name, args)` (`AppTools`, `packages/core/src/mcp-gateway.ts:148`).
-- Read-only is `isReadOnly` (`packages/core/src/app-calls.ts:56-63`); the pipeline's app read path
+- Read-only is `isReadOnly` (moved to `packages/core/src/tool-catalog.ts`, which
+  `app-calls.ts` imports); the pipeline's app read path
   is `if (hints.readOnly && !hints.create && !hints.update) return allowBy(item, APP_READ)`
   (`packages/core/src/pipeline.ts:99`).
 - The Herder's tools are compiled in (`packages/herder/src/herder.ts:242-252`): `herderTools`
@@ -54,7 +55,9 @@ the Herder and `connection_open` as the Herder's way to ask for a connection. Th
 
 **In scope:**
 
-- A catalog in `packages/host/src/tool-catalog.ts` over `combineApps`, with entries for tools and
+- A catalog in `packages/core/src/tool-catalog.ts` over the sources' `AppTools` (the Herder needs
+  the same code, and `packages/host` depends on `packages/herder` → `packages/core`), with
+  entries for tools and
   for skills (a skill's `SKILL.md` and its `references/` files, with their SHA-256).
 - `tool_search`, `tool_show`, `tool_call` offered to tasks by the gateway, and the same three plus
   `connection_open` to the Herder.
@@ -80,7 +83,7 @@ pnpm test --filter @agentherd/core --filter @agentherd/host --filter @agentherd/
 
 ### Step 1: The catalog module
 
-Add `packages/host/src/tool-catalog.ts`.
+Add `packages/core/src/tool-catalog.ts` (steps 1–5 as built; see the notes at the end).
 
 - `catalogEntries(sources: AppTools[]): Promise<Entry[]>`, where `Entry` is
   `{ name, toolkit, title, description, readOnly, source }`. `readOnly` is `isReadOnly(hints)` on
@@ -179,11 +182,11 @@ one test file.
 
 ## Done criteria
 
-- [ ] A task's `tools/list` is the same fixed set whatever the owner connects.
-- [ ] The Herder reaches read-only tools and is refused the rest, with no card.
-- [ ] `connection_open` asks once and never closes.
-- [ ] The spec, ADR index and E2E table agree with the code.
-- [ ] `plans/README.md` state updated.
+- [x] A task's `tools/list` is the same fixed set whatever the owner connects.
+- [x] The Herder reaches read-only tools and is refused the rest, with no card.
+- [x] `connection_open` asks once and never closes.
+- [x] The spec, ADR index and E2E table agree with the code.
+- [x] `plans/README.md` state updated.
 
 ## STOP conditions
 
@@ -196,3 +199,28 @@ one test file.
 - The catalog is built once at host start and rebuilt when a connection changes; a slow source
   slows only `tool_show`, never a session start.
 - `DOCS_CHECK` stays a catalog entry so documents keep one name for every agent.
+
+## What was built (2026-12-02)
+
+Steps 1–8 are done on branch `feat/tool-catalog`. Where the code differs from the plan above:
+
+- **The catalog is `packages/core/src/tool-catalog.ts`, not `packages/host`.** The Herder needs the
+  same code and `packages/host` depends on `packages/herder`, so the module sits in `core`. A
+  source is `{ connection?, tools?: () => AppTools | undefined, skills?: () => CatalogSkill[] }`
+  rather than a bare `AppTools`: a source that is off answers `undefined`, which is also how the
+  catalog knows a connection is already open (`isOpen`).
+- **`isReadOnly` moved** from `app-calls.ts` into the catalog module, so the gateway, the Herder
+  and the approval pipeline cannot drift. `app-calls.ts` imports it.
+- **`connection_open` is two calls, not one** (ADR 0110 item 5, updated): `host.ask` only takes
+  text and labels and the owner's answer comes back as a Herder turn, so the first call (with
+  `why`) asks and returns `asked`, and the second call (no `why`) does the work. The tool keeps no
+  state; `已经开着了` comes from the catalog.
+- **Plugin tools keep the 「主管也能用」 gate.** The catalog lists every enabled plugin's tools for
+  tasks, so the Herder filters them itself (`herderMay`): a plugin tool or skill it may use must be
+  named by `host.plugins.list()`. Nothing in the host passed `HerdOptions.plugins` before, so the
+  Herder never saw plugin tools at all; `host.ts` now passes `list`/`call`/`skill` from
+  `PluginStore`.
+- **`tool_search` matches words inside longer ones** (`mail` finds Gmail), and a `toolkit` filter
+  with no words lists that toolkit instead of the connections.
+- **`DOCS_CHECK` stays a top-level tool** (the plan's note at the end says the opposite): every
+  task needs it, and going through `tool_search` first would waste a step.

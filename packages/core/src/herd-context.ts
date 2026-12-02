@@ -37,6 +37,7 @@ import type { SourceHealth } from "./source-health.ts";
 import type { Store } from "./store.ts";
 import type { Task } from "./tasks.ts";
 import type { CoreTexts } from "./texts.ts";
+import type { ToolCatalog } from "./tool-catalog.ts";
 import type { WaitWatch } from "./waiting.ts";
 import type { Watchdog } from "./watchdog.ts";
 import type { TaskWorkspace, Workspaces } from "./workspace.ts";
@@ -96,6 +97,16 @@ export interface HerdOptions {
   mcpServer?: (token: string) => StdioMcpServer;
   /** The owner's connected apps, if any (docs/spec/09-agent-tools.md §3). Read on every call. */
   apps?: () => AppTools | undefined;
+  /**
+   * Every tool of every source, for `tool_search`, `tool_show` and `tool_call`
+   * (docs/spec/09-agent-tools.md §1b, ADR 0110). The Herder reads the same object.
+   */
+  catalog?: () => ToolCatalog | undefined;
+  /**
+   * Turns one connection on, on the owner's word (docs/spec/09-agent-tools.md §1b, ADR 0110):
+   * the same work as the 应用连接 page, and no way to close one.
+   */
+  openConnection?: (name: string, app?: string) => Promise<string>;
   /** Names of the owner's connected apps, for the Herder (e.g. ["Gmail"]). */
   appNames?: () => string[];
   /** Minutes a task waits on the owner before they are asked whether it still matters (ADR 0081). */

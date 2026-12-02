@@ -44,7 +44,8 @@ tasks asking it, rather than each connection pushing its own list and its own pr
    or, for a skill, its `SKILL.md` and then any `references/...` file it names, with the file's
    SHA-256. `tool_call(name, args)` runs one tool through the approval pipeline as before.
    A task's `tools/list` becomes `herd_report`, `herd_ack`, `DOCS_CHECK` and these three.
-3. **Two classes, one rule.** Read-only is `isReadOnly` (`packages/core/src/app-calls.ts:56-63`):
+3. **Two classes, one rule.** Read-only is `isReadOnly`
+   (`packages/core/src/tool-catalog.ts`, which `app-calls.ts` now imports):
    `readOnly === true` and `create`, `update` and `destructive` all `false`. A tool without hints
    is not read-only. The Herder may call read-only tools; tasks may call both. The Herder asking
    to run a write gets a tool error saying to start a task — it never queues an approval, because
@@ -56,12 +57,15 @@ tasks asking it, rather than each connection pushing its own list and its own pr
    takes a static list of connections from the tool's own definition (`资讯`, `自选股`, `雪球`,
    `小红书`, `知乎`, `企业微信`, `钉钉`, `飞书`, `Composio` with `app`), not their current state,
    so the tool keeps the prompt cache. The Herder asks the owner first, on a card with its reason
-   and that connection's risk notice; the tool answers `asked` at once. Tapping 打开 runs the
-   same path as the 应用连接 page and sends the QR code or sign-in link to the owner only; the
-   Herder is told the outcome later. Steps only the owner can take stay theirs: accepting a risk
-   notice, scanning a code, pasting a key (never in chat, 06-security §2). A
-   connection that is already open answers `已经开着了`. There is no tool to close one: nothing
-   the Herder needs to do is worth cutting off a task that is working.
+   and that connection's risk notice; the tool answers `asked` at once and keeps no state. The
+   owner's tap comes back to the Herder as a turn, so a second call without `why` does the work:
+   the same path as the 应用连接 page, which sends the QR code or sign-in link to the owner only.
+   One call would need the tool to wait on the owner's answer, and a turn held open for minutes
+   loses the reason it was started. Steps only the owner can take stay theirs: accepting a risk
+   notice, scanning a code, pasting a key (never in chat, 06-security §2). A connection that is
+   already open answers `已经开着了`, and the catalog knows because its source answers with
+   tools. There is no tool to close one: nothing the Herder needs to do is worth cutting off a
+   task that is working.
 6. **One-off Herder tools retire.** `feed_read`, `stock_quote`, `fund_holdings`, `plugin_call`
    and `plugin_skill` are replaced by the entry tools; their sources become catalog entries like
    every other source's. The Herder's tool count stays about the same (minus five, plus four).

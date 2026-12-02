@@ -170,6 +170,16 @@ export class Socials {
     return { ok: false, message: x.problem ?? "连不上" };
   }
 
+  /** One platform's tools, or undefined when it is off (the catalog names each as a connection). */
+  toolsOf(platform: SocialPlatform): AppTools | undefined {
+    return this.on(platform) ? this.platform(platform).tools() : undefined;
+  }
+
+  /** The name the owner reads, e.g. 小红书. */
+  static nameOf(platform: SocialPlatform): string {
+    return NAMES[platform];
+  }
+
   /** Tools of the signed-in platforms, beside the owner's Composio apps. */
   tools(composio: AppTools | undefined): AppTools | undefined {
     return combineApps([

@@ -1,6 +1,7 @@
 # 0076. Tencent WeStock live market quotes and official research CLI
 
 - Date: 2026-11-18
+- Changed by: [ADR 0110](0110-one-tool-catalog-and-three-entry-tools.md) (the Herder reads quotes through `tool_call` on `WESTOCK_QUOTE`; `stock_quote` is gone)
 - Status: Accepted
 
 ## Context
