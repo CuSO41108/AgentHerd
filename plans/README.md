@@ -31,3 +31,4 @@ States: `TODO`, `IN PROGRESS`, `DONE`, `BLOCKED: <reason>`, `REJECTED: <reason>`
 | [016](016-model-guide.md) | A model guide for the Herder, editable on the 主管 page (ADR 0026) | M2 | S | 015 | DONE (manual run pending) |
 | [017](017-import-pi-desktop.md) | Import model services from PI-Desktop (ADR 0027) | M2 | S | 010 | DONE (manual run pending) |
 | [018](018-model-tiers.md) | Model tiers arranged by dragging (ADR 0028) | M2 | S | 016 | DONE (manual run pending) |
+| [019](019-tool-catalog-entry-tools.md) | One catalog, and the Herder and tasks reach every tool through `tool_search`, `tool_show` and `tool_call`; the Herder can open a connection (ADR 0110) | M2 | L | — | TODO |

@@ -7,11 +7,14 @@ Applied ADRs: [0019](../adr/0019-relay-verbatim-board-and-reports.md),
 [0060](../adr/0060-pi-tools-through-the-mcp-gateway.md),
 [0076](../adr/0076-westock-market-quotes-and-research-cli.md),
 [0077](../adr/0077-xueqiu-danjuan-fund-holdings.md),
-[0103](../adr/0103-wecom-office-tools-use-the-task-gateway.md).
+[0103](../adr/0103-wecom-office-tools-use-the-task-gateway.md),
+[0110](../adr/0110-one-tool-catalog-and-three-entry-tools.md).
 
 AgentHerd gives every task one MCP server, `agentherd`. Through it the agent reports progress
-(`herd_report`) and, when the owner has connected apps, uses them (Gmail, Slack, GitHub …)
-through [Composio](https://composio.dev) with the owner's own Composio key.
+(`herd_report`) and uses any tool of any source the owner has turned on, found through one
+catalog (§1b): those tools may be AgentHerd's own, or
+[Composio](https://composio.dev) apps (Gmail, Slack, GitHub …) run with the owner's own Composio
+key.
 
 ```mermaid
 flowchart LR
@@ -53,9 +56,51 @@ flowchart LR
 | `initialize` | `protocolVersion` as asked (fallback `2025-06-18`), `capabilities: { tools: {} }`, server info `agentherd` |
 | `notifications/initialized`, other notifications | Ignored |
 | `ping` | `{}` |
-| `tools/list` | `herd_report`, `herd_ack` plus the app tools (§3), one page |
+| `tools/list` | `herd_report`, `herd_ack`, `DOCS_CHECK` and the three entry tools of §1b, one page, the same on every task |
 | `tools/call` | §2 / §3; errors are tool results with `isError: true`, not JSON-RPC errors |
 | anything else | JSON-RPC error `-32601` |
+
+## 1b. The catalog and the three entry tools (ADR 0110)
+
+Every tool AgentHerd can run, from every source of §3, is one entry in one catalog: name,
+toolkit, one-line description, whether it is read-only, and its schema. The gateway and the
+Herder read the same catalog. Neither of them lists a source's tools directly, so a connection
+the owner turns on adds nothing to a session's `tools/list` and nothing to a prompt.
+
+| Tool | Answer |
+| --- | --- |
+| `tool_search(query?, toolkit?)` | Up to 40 lines: name, toolkit, one line, and whether it is read-only. Words match the name, the toolkit and the description. No query lists the connections that are on now, with one line each |
+| `tool_show(name, path?)` | One tool: its description, schema and the source's notes on using it. A skill's `SKILL.md`, or one file it names under `references/`, with the file's SHA-256; a changed file is refused with a tool error instead of half-followed |
+| `tool_call(name, args)` | Runs the tool through the approval pipeline of §3 and answers its result, cut at 20,000 characters (a skill at 30,000) |
+
+The three cost nothing to call and never ask the owner.
+
+**Read-only is the door to the Herder.** A tool is read-only when `isReadOnly`
+(`packages/core/src/app-calls.ts`) holds: `readOnly === true` and `create`, `update` and
+`destructive` all `false`. A tool whose hints are unknown is not read-only. The Herder may call
+read-only tools; a task may call either kind. The Herder asking to run anything else gets a tool
+error saying to start a task: it queues no approval, because it never approves (04-herder §1).
+
+**Search covers what is on.** Only turned-on sources are in the catalog. When nothing matches and
+the query names a service that is off, the answer says which one is off and that
+`connection_open` turns it on, so an empty answer still tells the Herder what to do.
+
+**The Herder opens connections, never closes them.** `connection_open(connection, why, app?)`
+takes a fixed list from its own definition, so the description never changes: `资讯`, `自选股`,
+`雪球`, `小红书`, `知乎`, `企业微信`, `钉钉`, `飞书`, and `Composio` with `app` naming the
+toolkit. The Herder asks the owner first, on a card with its reason and that connection's risk
+notice; the tool answers `asked` at once and the owner's tap starts the same work as the
+应用连接 page. Only the owner accepts a risk notice, scans a code or pastes a key (never in
+chat, 06-security §2); the QR code or sign-in link goes to the owner alone. The Herder hears the
+outcome later. A connection already open answers `已经开着了`. There is no tool to close one: a
+running task may be using it.
+
+**The Herder's own tools.** §2's `herd_report` and `herd_ack` stay apart from the catalog (they
+belong to one task's token). The Herder keeps its session, mailbox, memory, read, web and context
+tools (04-herder §1) and gains §1b's three and `connection_open`; its `feed_read`, `stock_quote`,
+`fund_holdings`, `plugin_call` and `plugin_skill` are gone, their sources now read through
+`tool_call`. Its system prompt lists which connections are open and in whose name, and stops
+there: the plugin tools and skills come from `tool_search` when needed, not from every request.
 
 ## 2. `herd_report`
 
@@ -106,11 +151,11 @@ first use and again after a connection changes or the key changes. Its config:
 - `workbench.enable: false` (no remote code sandbox),
 - toolkits: the connected ones.
 
-The gateway is an MCP client of the session's hosted MCP endpoint (`mcp.url`, header
-`x-api-key`). `tools/list` returns Composio's tools (search, schema and execute meta tools) after
-`herd_report`; `tools/call` for them is forwarded after the approval step below. Without a key, or
-when Composio cannot be reached, only `herd_report` is listed; a call then gets an error result
-saying why.
+The host is an MCP client of the session's hosted MCP endpoint (`mcp.url`, header `x-api-key`).
+Composio's tools join the catalog (§1b) under their slugs, and `tool_call` forwards to the
+`tools/call` of that endpoint after the approval step below. Without a key, or when Composio
+cannot be reached, its entries are absent and `tool_search` answers that Composio is off; a call
+to one gets an error result saying why.
 
 ### Approval
 
@@ -156,17 +201,24 @@ redaction (06-security §2).
   the host reads them at start and after each change.
 - When the owner's request needs an app, the Herder says in `addedContext` which apps the task can
   use through its agentherd tools.
-- The Herder has no app tools.
+- The Herder reaches read-only app tools with `tool_call` (§1b) and connects one with
+  `connection_open`; anything that changes something is for a task.
 
 ### Which Composio tools agents see
 
-- Listed and forwarded directly: `COMPOSIO_SEARCH_TOOLS`, `COMPOSIO_GET_TOOL_SCHEMAS`.
-- Listed, approved per app tool: `COMPOSIO_MULTI_EXECUTE_TOOL` (slugs from `arguments.tools[].tool_slug`)
-  and any direct app tool.
-- Never listed and refused: `COMPOSIO_MANAGE_CONNECTIONS`, `COMPOSIO_REMOTE_WORKBENCH`,
-  `COMPOSIO_REMOTE_BASH_TOOL`, `COMPOSIO_PROXY_EXECUTE`, `COMPOSIO_WAIT_FOR_CONNECTIONS` (connecting is
-  done in the app; the other ones run code or raw requests no hint describes).
-- A slug Composio does not describe (`GET /tools/{slug}` fails) has no hints and goes to the owner.
+Composio's tools are catalog entries like every other source's (§1b), so a task names one through
+`tool_search` and runs it through `tool_call`:
+
+- Indexed, read-only ones included: every tool of a connected toolkit, one entry each, with the
+  hints read from `GET /tools/{slug}`. `COMPOSIO_MULTI_EXECUTE_TOOL` stays as one entry
+  (slugs from `arguments.tools[].tool_slug`) for what a single call must run together.
+- Never indexed and refused: `COMPOSIO_MANAGE_CONNECTIONS`, `COMPOSIO_REMOTE_WORKBENCH`,
+  `COMPOSIO_REMOTE_BASH_TOOL`, `COMPOSIO_PROXY_EXECUTE`, `COMPOSIO_WAIT_FOR_CONNECTIONS` (connecting
+  happens through `connection_open` or the app; the others run code or raw requests no hint
+  describes). `COMPOSIO_SEARCH_TOOLS` and `COMPOSIO_GET_TOOL_SCHEMAS` are not needed: `tool_search`
+  and `tool_show` do that work over the whole catalog, Composio included.
+- A slug Composio does not describe (`GET /tools/{slug}` fails) has no hints, is not read-only, and
+  a call goes to the owner.
 
 The settings use a second session with no toolkit filter, only to list toolkits and to get
 sign-in links; a session Composio no longer knows (404) is made again once.
@@ -180,8 +232,8 @@ The host runs a pinned [xiaohongshu-mcp](https://github.com/xpzouying/xiaohongsh
 turned on in 应用连接 (risk notice accepted, QR sign-in). Its browser goes to 小红书 directly
 (`XHS_PROXY=direct://`), not through the Mac's proxy or VPN: through an overseas exit 小红书 sends
 it to RedNote (rednote.com), whose page loads too slowly for the server's 30-second sign-in check
-and does not know the 小红书 cookies. Its MCP tools reach agents beside the
-Composio ones as `XIAOHONGSHU_<TOOL>` (`get_login_qrcode` and `delete_cookies` hidden); the
+and does not know the 小红书 cookies. Its tools reach the catalog as
+`XIAOHONGSHU_<TOOL>` (`get_login_qrcode` and `delete_cookies` left out); the
 approval rules above apply, and publish/comment/reply/like/favorite leave the computer (ADR 0056).
 Notices for the owner come from its REST API (`notifications/unread`, `notifications/list`), not
 from agents. A failed answer shows the server's error and its details in words.
@@ -218,21 +270,21 @@ other writes and non-GET `lark-cli api` ask as `edit`.
 
 **News sources** need no sign-in and are on unless switched off in 应用连接 → 资讯: GitHub Trending
 (the web page; daily, weekly or monthly, per language), Hacker News (front page, best stories,
-Algolia search) and arXiv (export API, newest first). Agents get `GITHUB_TRENDING`,
-`HACKER_NEWS` and `ARXIV_SEARCH` beside the Composio tools, read-only, never asking. The Herder
-reads them with `feed_read` (04-herder).
+Algolia search) and arXiv (export API, newest first). Their tools are `GITHUB_TRENDING`,
+`HACKER_NEWS` and `ARXIV_SEARCH`, read-only, never asking; the Herder reads them with `tool_call`
+and digests still mark items `[told before]`.
 
 **Notes.** Notion is a Composio app (§3). An Obsidian vault folder set in 应用连接 → 账号 → Obsidian
 (`obsidianVault` in config.json, expanding `~/` and `~\`, checked to exist) is told to every new task like lark-cli.
 
 ## 3d. Tencent WeStock market quotes and research CLI (ADR 0076)
 
-**Live quotes (`WESTOCK_QUOTE` / `stock_quote`).** Unless switched off in 应用连接 → 行情与投研 →
-腾讯自选股 (`westockOff` in config.json), no sign-in is needed. Agents get the read-only
-`WESTOCK_QUOTE` MCP tool beside Composio and news tools, and the Herder gets `stock_quote`
-(04-herder) backed by `smartbox.gtimg.cn` search and GBK-decoded `qt.gtimg.cn` market packets across
-A-shares, HK, US, ETFs, and major indices. Every formatted answer states that objective market data
-is for reference only and is not investment advice.
+**Live quotes (`WESTOCK_QUOTE`).** Unless switched off in 应用连接 → 行情与投研 →
+腾讯自选股 (`westockOff` in config.json), no sign-in is needed. The read-only `WESTOCK_QUOTE` is
+one catalog entry, used by tasks and by the Herder alike, backed by `smartbox.gtimg.cn` search and
+GBK-decoded `qt.gtimg.cn` market packets across A-shares, HK, US, ETFs, and major indices. Every
+formatted answer states that objective market data is for reference only and is not investment
+advice.
 
 **Official research CLI (`westock`).** When the owner installs the `@tencent-adm/westock-data` CLI
 from 应用连接, the host verifies the download from `stockbuddy.qq.com` against its pinned SHA-256
@@ -246,8 +298,8 @@ the managed CLI deletes only `<home>/bin/westock(.exe)`.
 notice (`connectDanjuan(true)`) and logs in inside an isolated Chrome/Edge window (`<home>/danjuan/profile`).
 No credentials or verification codes are read or stored by AgentHerd.
 
-**Read-only `DANJUAN_HOLDINGS` and `fund_holdings`.** While signed in, the Herder gets `fund_holdings`
-and tasks get the read-only `DANJUAN_HOLDINGS` MCP tool (beside Composio, news, and `WESTOCK_QUOTE`).
+**Read-only `DANJUAN_HOLDINGS`.** While signed in, one catalog entry serves tasks and the Herder
+alike (beside Composio, news, and `WESTOCK_QUOTE`).
 Holdings from `danjuanfunds.com` are enriched with recent N trading days of public NAV history
 (`djapi/fund/nav/history`) to compute compounded per-fund returns and static estimated daily P&L. No
 trade/subscription/redemption endpoints exist.
@@ -260,12 +312,13 @@ folder into `plugins/.staging/` and shows the servers' commands or addresses, sk
 and the parts AgentHerd does not use; `installPlugin(source, keys)` keeps it in `plugins/<id>` and
 `config.json` (`plugins`), keys as `plugin:<id>:<KEY>` secrets.
 
-**Tasks.** Tools of every plugin that is on appear in the gateway as `<ID>__<tool>` (toolkit
+**Tasks.** Tools of every plugin that is on enter the catalog as `<ID>__<tool>` (toolkit
 `plugin:<id>`). `readOnlyHint` tools run directly; all others ask the owner first, like app writes.
-New tasks get a note listing each skill with its `SKILL.md` path.
+Each skill is a catalog entry too: `tool_show` reads its `SKILL.md` and the files it names, with
+the digest checked.
 
-**Herder.** Only for plugins with 「主管也能用」 on (off by default): the read-only tools through
-`plugin_call` and the skills through `plugin_skill`, listed under Connected accounts.
+**Herder.** Only for plugins with 「主管也能用」 on (off by default): the read-only tools and the
+skills come through `tool_search` and `tool_call`/`tool_show` like any other source's.
 
 ## 3g. WeCom office connection (ADR 0103)
 
@@ -283,8 +336,8 @@ Methods that need unrestricted local file access are not exposed. For bot chats,
 approved sending and recent conversation metadata are in scope; no chat history,
 archiving or incoming events.
 
-Herder lists WeCom among the connected apps once its tool catalog is ready and delegates
-operations to tasks. WeCom is not a control channel or a direct Herder tool. The owner
+Herder lists WeCom among the connected apps once its tool catalog is ready; it reads with
+`tool_call` and delegates operations to tasks. WeCom is not a control channel. The owner
 continues to direct work and confirm writes through Feishu. Existing rules apply to
 verified reads. Every write or uncertain call asks for approval, even in auto mode or
 when an allow rule matches; existing denies still block. The official npm binary includes
@@ -310,10 +363,10 @@ still wins. Changing or disconnecting the account invalidates waiting calls. A c
 uncertain write is not retried; check the destination before trying again.
 
 The host runs the pinned [DingTalk Workspace CLI](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli)
-with separate config and credential storage. There is no raw CLI, local file transfer,
-DingTalk control channel or direct Herder tool. For local desktop development, stage the
-binary with `pnpm --filter @agentherd/desktop fetch-dws`; restart the desktop-owned host to
-pick it up. The macOS bundle includes it. An unstaged build displays 不可用.
+with separate config and credential storage. There is no raw CLI, local file
+transfer or DingTalk control channel; the Herder reads through the catalog (`tool_call`) and leaves
+writes to tasks. For local desktop development, stage the binary with
+`pnpm --filter @agentherd/desktop fetch-dws`; restart the desktop-owned host to pick it up. The macOS bundle includes it. An unstaged build displays 不可用.
 
 ## 4. Failure behavior
 
@@ -322,7 +375,7 @@ pick it up. The macOS bundle includes it. An unstaged build displays 不可用.
 | Relay script cannot reach the socket | It exits with an error; the agent reports the MCP server failed; the task runs without it |
 | Token unknown or task ended | JSON-RPC error, connection closed |
 | Composio returns an error (bad key, quota, app error) | Error result with Composio's message; key problems also show in 设置 |
-| Composio unreachable | Error result; `tools/list` shows only `herd_report` |
+| A source cannot be reached | Its entries are absent from the catalog; `tool_search` names it as off and `tool_call` to one gets an error result saying why. `tools/list` is unaffected |
 | The owner does not answer an app card | As any item (04-herder §3); the call waits |
 | The gateway crashes | No error path forwards a call: an open app call ends with an error result |
 
@@ -336,3 +389,11 @@ pick it up. The macOS bundle includes it. An unstaged build displays 不可用.
 - Composio client with a fake `fetch`: session config, key check, connect link, disconnect,
   hosted MCP forwarding, errors.
 - `session/new` and `session/load` carry the server; `mcp: false` and the Pi bridge do not break.
+- Catalog: `tools/list` is the same fixed set (`herd_report`, `herd_ack` when allowed,
+  `DOCS_CHECK` and the three entry tools) whatever the sources are; `tool_search` matches a
+  name, a toolkit and a description, says which service is off when nothing matches, and lists the
+  open connections for an empty query; `tool_show` returns a schema, and a skill whose file changed
+  is refused; a read-only tool is one `isReadOnly` accepts, and every other kind, including one
+  without hints, is refused for the Herder with a tool error rather than an approval card.
+- `connection_open` asks the owner once per connection (`asked`, no state change), does nothing on
+  不用, answers `已经开着了` when open, and has no way to close one.
