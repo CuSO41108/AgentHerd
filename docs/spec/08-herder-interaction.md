@@ -154,7 +154,9 @@ Code checks (a rejected write is logged to `memory_log` with the reason):
 ### Using
 
 - No memory in the system prompt ([ADR 0101](../adr/0101-memory-comes-with-each-turn.md)): the
-  prompt holds the rules and connected accounts and stays the same, so the prompt cache holds.
+  prompt holds the rules and which connections are open (not their tools, which
+  [ADR 0110](../adr/0110-one-tool-catalog-and-three-entry-tools.md) puts in the catalog) and stays
+  the same, so the prompt cache holds.
 - Every turn, code looks up what the turn is about (the owner's words; a question and its
   answer; a timer's job; the letters' sources and titles; a task's result) and appends to that
   turn's message, after the time line, the profile card first, then up to 1,000 characters of

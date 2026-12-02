@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, posix, win32 } from "node:path";
 import {
+  type CatalogSource,
   chooseModel,
   DIGEST_HOUR,
   emptyModelSettings,
@@ -32,6 +33,7 @@ import {
   removeService,
   runGh,
   type SecretStore,
+  ToolCatalog,
   UnknownTokenError,
 } from "@agentherd/core";
 import {
@@ -264,6 +266,7 @@ export class Host implements HostApi {
   private readonly opts: HostOptions;
   private readonly listeners = new Set<(event: HostEvent) => void>();
   private herd: Herd | undefined;
+  private toolCatalog: ToolCatalog | undefined;
   /** The 上下文 tab as last built, by its key (ADR 0095). */
   private contextView: HerderContextView | undefined;
   /** Background memory jobs of the running herd (ADR 0038). */
@@ -576,6 +579,107 @@ export class Host implements HostApi {
       );
     }
     return notes;
+  }
+
+  /**
+   * The connections the owner can turn on, each with the tools it publishes now
+   * (docs/spec/09-agent-tools.md §1b, ADR 0110). A connection that is off answers undefined, so
+   * the catalog holds only what is open.
+   */
+  private catalogSources(): CatalogSource[] {
+    return [
+      { connection: "小红书", tools: () => this.socialList.toolsOf("xiaohongshu") },
+      { connection: "知乎", tools: () => this.socialList.toolsOf("zhihu") },
+      { connection: "资讯", tools: () => this.feedList.tools() },
+      {
+        connection: "自选股",
+        tools: () => (this.westockCli.current().enabled ? this.westockCli.tools() : undefined),
+      },
+      {
+        connection: "雪球",
+        tools: () =>
+          this.danjuanCli.enabled() && this.danjuanCli.ready()
+            ? this.danjuanCli.tools()
+            : undefined,
+      },
+      {
+        connection: "插件",
+        tools: () => this.pluginList.tools(),
+        skills: () =>
+          this.pluginList.skills().map((s) => ({
+            name: s.name,
+            description: s.description,
+            toolkit: `plugin:${s.plugin}`,
+            path: s.path,
+          })),
+      },
+      { connection: "企业微信", tools: () => this.wecomApps.apps() },
+      ...(this.dingTalkAccount === undefined
+        ? []
+        : [
+            {
+              connection: "钉钉",
+              tools: () => dingtalkTools(this.dingTalkAccount as DingTalkAccount),
+            },
+          ]),
+      { connection: "Composio", tools: () => this.appList.appTools() },
+      { tools: () => this.docList.tools() },
+    ];
+  }
+
+  /** The one catalog of every tool, read by the task gateway and the Herder alike (ADR 0110). */
+  private catalog(): ToolCatalog {
+    this.toolCatalog ??= new ToolCatalog(this.catalogSources(), {
+      notes: () => this.toolNotes(),
+    });
+    return this.toolCatalog;
+  }
+
+  /**
+   * Turns one connection on, as 应用连接 does (ADR 0110). Resolves with a line for the owner; the
+   * sign-in step (a QR code, a pasted key) stays theirs.
+   */
+  async openConnection(name: string, app?: string): Promise<string> {
+    switch (name) {
+      case "资讯":
+        for (const source of FEED_SOURCES) this.setFeed(source, true);
+        return "资讯 已打开";
+      case "自选股":
+        await this.installWestock();
+        await this.setWestockEnabled(true);
+        return "自选股 已打开";
+      case "雪球": {
+        const view = await this.connectDanjuan(true);
+        return `雪球基金: ${view.state}`;
+      }
+      case "小红书":
+      case "知乎": {
+        const platform: SocialPlatform = name === "小红书" ? "xiaohongshu" : "zhihu";
+        await this.enableSocial(platform, true);
+        const code = await this.socialLoginCode(platform);
+        return code.signedIn
+          ? `${name} 已连接`
+          : `${name} 已打开，还要扫码：在「应用连接 → ${name}」里扫码完成登录`;
+      }
+      case "企业微信":
+        await this.startWecomLogin();
+        return "企业微信：已开始登录，请到「应用连接 → 企业微信」扫码";
+      case "钉钉":
+        await this.startDingTalkLogin();
+        return "钉钉：已开始登录，请到「应用连接 → 钉钉」扫码";
+      case "飞书":
+        await this.connectLark();
+        return "飞书：已开始登录，请到「应用连接 → 飞书」扫码";
+      case "Composio": {
+        if (app === undefined || app === "") {
+          throw new Error("Composio 要先说清是哪个应用（app），例如 gmail");
+        }
+        const { url } = await this.connectApp(app);
+        return `Composio 的 ${app}：请打开这个链接完成授权 ${url}`;
+      }
+      default:
+        throw new Error(`没有叫「${name}」的连接`);
+    }
   }
 
   private socialsChanged(): void {
@@ -979,6 +1083,13 @@ export class Host implements HostApi {
         holdings: (query) => this.danjuanCli.holdings(query),
       },
       toolNotes: () => this.toolNotes(),
+      catalog: () => this.catalog(),
+      openConnection: (name: string, app?: string) => this.openConnection(name, app),
+      plugins: {
+        list: () => this.pluginList.herderList(),
+        call: (name: string, args: unknown) => this.pluginList.herderCall(name, args),
+        skill: (name: string) => this.pluginList.skillText(name),
+      },
       herderTurnAdded: () => {
         // Anything said makes the last guess stale (ADR 0084).
         this.petSuggestion = undefined;
@@ -1007,11 +1118,6 @@ export class Host implements HostApi {
         ...(this.opts.mailboxTickMs === undefined ? {} : { tickMs: this.opts.mailboxTickMs }),
       },
       mailboxChanged: () => this.emit({ topic: "mailbox", data: this.mailbox() }),
-      plugins: {
-        list: () => this.pluginList.herderList(),
-        call: (name, args) => this.pluginList.herderCall(name, args),
-        skill: (name) => this.pluginList.skillText(name),
-      },
       ...(herder === undefined ? {} : { herder }),
       ...(this.opts.mcpSocket === undefined
         ? {}

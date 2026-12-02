@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-11
+- Changed by: [ADR 0110](0110-one-tool-catalog-and-three-entry-tools.md) (the Herder reads news through `tool_search` and `tool_call`; `feed_read` is gone)
 - Builds on: [ADR 0056](0056-leaving-the-mac-asks-and-questions-close.md) (leaving the Mac), [ADR 0058](0058-xiaohongshu-zhihu-and-watches.md) (应用连接), [ADR 0055](0055-schedules-the-herder-makes.md) (schedules)
 - Changes: [09-agent-tools §3c](../spec/09-agent-tools.md), [04-herder](../spec/04-herder.md), [07-delivery](../spec/07-delivery.md)
 

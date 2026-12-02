@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FakeChannel, type SentMessage } from "@agentherd/channel-fake";
-import { type AppTools, FakeClock, Herd, Store } from "@agentherd/core";
+import { type AppTools, FakeClock, Herd, Store, ToolCatalog } from "@agentherd/core";
 import type { ItemView, TextView } from "@agentherd/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { mcpServerFor, mcpSocketPath, serveMcp } from "../src/mcp-socket.ts";
@@ -66,7 +66,7 @@ const reports = (ch: FakeChannel) => ch.messages.filter((m) => m.view.kind === "
 const texts = (ch: FakeChannel) =>
   ch.messages.filter((m) => m.view.kind === "text").map((m) => (m.view as TextView).text);
 
-async function setup(plan: object, apps?: AppTools) {
+async function setup(plan: object, apps?: AppTools, connection = "Gmail") {
   const home = mkdtempSync(join(tmpdir(), "agentherd-pi-mcp-"));
   const workDir = join(home, "work");
   mkdirSync(workDir, { recursive: true });
@@ -85,7 +85,14 @@ async function setup(plan: object, apps?: AppTools) {
     channel,
     binding: { channelId: "fake", ownerId: "owner", data: {} },
     mode: "assist",
-    ...(apps === undefined ? {} : { apps: () => apps }),
+    ...(apps === undefined
+      ? {}
+      : {
+          apps: () => apps,
+          // The same source behind the catalog: `tools/list` is the fixed set, calls go through
+          // `tool_call` (ADR 0110).
+          catalog: () => new ToolCatalog([{ connection, tools: () => apps }]),
+        }),
     locale: "en",
     profiles: [base],
     store: Store.open(":memory:"),
@@ -113,20 +120,26 @@ describe("E2E-PI-MCP", () => {
             calls: [
               { toolName: "herd_ack", input: { text: "Checking mail and starting build" } },
               {
-                toolName: "COMPOSIO_MULTI_EXECUTE_TOOL",
+                toolName: "tool_call",
                 input: {
-                  tools: [
-                    { tool_slug: "GMAIL_FETCH_EMAILS", arguments: {} },
-                    { tool_slug: "GMAIL_CREATE_EMAIL_DRAFT", arguments: {} },
-                  ],
-                  sync_response_to_workbench: false,
+                  name: "COMPOSIO_MULTI_EXECUTE_TOOL",
+                  args: {
+                    tools: [
+                      { tool_slug: "GMAIL_FETCH_EMAILS", arguments: {} },
+                      { tool_slug: "GMAIL_CREATE_EMAIL_DRAFT", arguments: {} },
+                    ],
+                    sync_response_to_workbench: false,
+                  },
                 },
               },
               {
-                toolName: "COMPOSIO_MULTI_EXECUTE_TOOL",
+                toolName: "tool_call",
                 input: {
-                  tools: [{ tool_slug: "GMAIL_SEND_EMAIL", arguments: {} }],
-                  sync_response_to_workbench: false,
+                  name: "COMPOSIO_MULTI_EXECUTE_TOOL",
+                  args: {
+                    tools: [{ tool_slug: "GMAIL_SEND_EMAIL", arguments: {} }],
+                    sync_response_to_workbench: false,
+                  },
                 },
               },
               {
@@ -199,9 +212,15 @@ describe("E2E-PI-MCP", () => {
     if (!name) throw new Error("Expected the built-in WeCom tool");
     const { herd, channel, workDir } = await setup(
       {
-        turns: [{ calls: [{ toolName: name, input: { title: "Example" } }], reply: "{results}" }],
+        turns: [
+          {
+            calls: [{ toolName: "tool_call", input: { name, args: { title: "Example" } } }],
+            reply: "{results}",
+          },
+        ],
       },
       apps,
+      "企业微信",
     );
     const { turn } = await herd.startTask("pi", workDir, "Create a to-do");
     const card = (await channel.waitFor(isOpenItem)).view as ItemView;

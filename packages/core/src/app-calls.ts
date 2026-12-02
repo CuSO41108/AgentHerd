@@ -8,6 +8,7 @@ import { matchRules } from "@agentherd/rules";
 import { turnPermits } from "./github-watch.ts";
 import type { HerdContext } from "./herd-context.ts";
 import { APP_WRITE, decide, type PipelineResult } from "./pipeline.ts";
+import { isReadOnly } from "./tool-catalog.ts";
 
 /** One app tool an agent wants to run. */
 export interface AppCall {
@@ -51,15 +52,6 @@ function itemFor(ctx: HerdContext, taskId: string, calls: readonly AppCall[]): I
     body,
     risk: "medium",
   };
-}
-
-function isReadOnly(hints: AppHints | undefined): boolean {
-  return (
-    hints?.readOnly === true &&
-    hints.create === false &&
-    hints.update === false &&
-    hints.destructive === false
-  );
 }
 
 function officeProvider(call: AppCall): string | undefined {

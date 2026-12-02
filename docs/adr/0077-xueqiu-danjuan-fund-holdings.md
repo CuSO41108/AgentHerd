@@ -1,6 +1,7 @@
 # 0077. 雪球基金 (Danjuan Funds) personal holdings and recent NAV changes
 
 - Date: 2026-11-19
+- Changed by: [ADR 0110](0110-one-tool-catalog-and-three-entry-tools.md) (the Herder reads holdings through `tool_call` on `DANJUAN_HOLDINGS`; `fund_holdings` is gone)
 - Status: Accepted
 
 ## Context

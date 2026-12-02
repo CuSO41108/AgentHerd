@@ -18,6 +18,7 @@ export {
   modelEnvFor,
   modelLaunchFor,
 } from "./agent-models.ts";
+export { CATALOG_TOOL_NAMES, CONNECTIONS, catalogTools } from "./catalog-tools.ts";
 export {
   CONTEXT_STATE_KEY,
   CONTEXT_WINDOW_CHOICES,
@@ -143,12 +144,6 @@ export {
   type TestResult,
   testModel,
 } from "./models.ts";
-export {
-  PLUGIN_REPLY_MAX,
-  PLUGIN_TOOL_NAMES,
-  pluginReplyText,
-  pluginTools,
-} from "./plugin-tools.ts";
 export {
   ANSWER_TEXT_MAX,
   CONTEXT_LABEL,
