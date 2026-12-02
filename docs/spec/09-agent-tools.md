@@ -89,9 +89,10 @@ the query names a service that is off, the answer says which one is off and that
 takes a fixed list from its own definition, so the description never changes: `资讯`, `自选股`,
 `雪球`, `小红书`, `知乎`, `企业微信`, `钉钉`, `飞书`, and `Composio` with `app` naming the
 toolkit. The Herder asks the owner first, on a card with its reason and that connection's risk
-notice; the tool answers `asked` at once and keeps no state. The owner's answer reaches the
-Herder as a turn; on 打开 it calls `connection_open` again without `why`, which runs the same
-work as the 应用连接 page. Only the owner accepts a risk notice, scans a code or pastes a key
+notice; the tool answers `asked` at once and remembers only when it asked. The owner's answer
+reaches the Herder as a turn; on 打开 it calls `connection_open` again without `why`, which runs
+the same work as the 应用连接 page. A call without `why` for a connection the owner was not asked
+about in the last 10 minutes is refused with "ask the owner first", so no path opens one unasked. Only the owner accepts a risk notice, scans a code or pastes a key
 (never in chat, 06-security §2); the QR code or sign-in link goes to the owner alone. A
 connection already open answers `已经开着了`. There is no tool to close one: a running task may
 be using it.

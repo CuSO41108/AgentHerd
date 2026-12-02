@@ -177,6 +177,21 @@ describe("the Herder's catalog tools (ADR 0110)", () => {
     expect(opened).toEqual(["小红书"]);
   });
 
+  it("will not open a connection the owner was never asked about", async () => {
+    const opened: string[] = [];
+    const { tools, rec } = herder({
+      opened: async (name) => {
+        opened.push(name);
+        return "ok";
+      },
+    });
+    const skip = await run(tools, "connection_open", { connection: "小红书" });
+    expect(skip?.isError).toBe(true);
+    expect(text(skip)).toContain("ask the owner first");
+    expect(rec.asked).toEqual([]);
+    expect(opened).toEqual([]);
+  });
+
   it("refuses a connection it does not have, and Composio without an app", async () => {
     const { tools, rec } = herder({
       opened: async (name, app) => {

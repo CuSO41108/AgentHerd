@@ -222,15 +222,29 @@ export class ToolCatalog {
         `${entry.name} ${toolkitOf(entry.name)} ${tool?.description ?? ""}`.toLowerCase();
       if (wanted.every((w) => haystack.includes(w))) matched.push(entry);
     }
-    const rows = await pool(
-      matched.slice(0, SEARCH_MAX).map((entry) => () => this.row(entry)),
-      8,
-    );
-    const kept =
-      toolkit === undefined
-        ? rows
-        : rows.filter((row) => row.toolkit.toLowerCase().includes(toolkit.toLowerCase()));
-    return { rows: kept, total: kept.length };
+    // A toolkit filter runs before the cut, or a query with a toolkit can come back empty while
+    // the first SEARCH_MAX matches all belong to other toolkits. What a tool's toolkit is comes
+    // from its source, so the rows are described in batches until SEARCH_MAX are kept.
+    const wantedToolkit = toolkit?.toLowerCase();
+    const kept: CatalogRow[] = [];
+    let seen = 0;
+    while (kept.length < SEARCH_MAX && seen < matched.length) {
+      const take = Math.min(SEARCH_MAX, matched.length - seen);
+      const batch = await pool(
+        matched.slice(seen, seen + take).map((entry) => () => this.row(entry)),
+        8,
+      );
+      seen += take;
+      if (wantedToolkit === undefined) {
+        kept.push(...batch);
+        continue;
+      }
+      kept.push(...batch.filter((row) => row.toolkit.toLowerCase().includes(wantedToolkit)));
+    }
+    // Without a toolkit the total is what the words matched, so a cut answer can say how many
+    // more there are. With one, only the rows looked at are known to be in it.
+    const total = wantedToolkit === undefined ? matched.length : kept.length;
+    return { rows: kept.slice(0, SEARCH_MAX), total: Math.max(kept.length, total) };
   }
 
   /** The connections that are on, with how many tools each has; for an empty search. */
@@ -246,7 +260,8 @@ export class ToolCatalog {
         continue;
       }
       if (count === 0) continue;
-      lines.push(`- ${source.connection ?? "tools"}: ${count} tools`);
+      const name = source.connection ?? "always on";
+      lines.push(`- ${name}: ${count} ${count === 1 ? "tool" : "tools"}`);
     }
     for (const skill of this.skills()) lines.push(`- skill: ${skill.name} (${skill.toolkit})`);
     return lines;
@@ -478,7 +493,11 @@ export function searchAnswer(
 
 /** `tool_show`'s answer for a tool. */
 export function showAnswer(shown: CatalogShown): string {
-  const may = shown.readOnly ? ", read-only" : shown.known ? ", write" : ", read-only unknown";
+  const may = shown.readOnly
+    ? ", read-only"
+    : shown.known
+      ? ", write"
+      : ", no hints: neither you nor a task may call it";
   return [
     `${shown.title} (${shown.name}, ${shown.toolkit}${may})`,
     shown.description,

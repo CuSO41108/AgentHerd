@@ -45,6 +45,9 @@ export const CONNECTIONS = [
   },
 ] as const;
 
+/** How long the owner's answer to a connection question still counts. */
+const ASK_WINDOW_MS = 10 * 60_000;
+
 const RISK = "The app shows its own risk notice before it connects; the owner accepts it there.";
 
 /**
@@ -115,6 +118,8 @@ export function catalogTools(host: HerderHost) {
   const catalog = host.catalog;
   if (catalog === undefined) return [];
   const opener = host.openConnection;
+  /** When the owner was last asked about each connection, so a second call may be the answer. */
+  const asked = new Map<string, number>();
   const tools = [
     {
       name: "tool_search",
@@ -128,11 +133,13 @@ export function catalogTools(host: HerderHost) {
         const query = args.query ?? "";
         const found = await c.search(query, args.toolkit);
         const rows = found.rows.filter((r) => herderMay(host, r.toolkit, r.name, "tool"));
+        // Rows this Herder may not see are not "more results"; a truncated answer still says so.
+        const total = Math.max(rows.length, found.total - (found.rows.length - rows.length));
         const lines = await c.openSources();
         return ok(
           searchAnswer(
             query,
-            { rows, total: rows.length },
+            { rows, total },
             lines,
             rows.length === 0 ? c.offSource(query) : undefined,
             args.toolkit,
@@ -180,7 +187,10 @@ export function catalogTools(host: HerderHost) {
             `the owner did not let you use the plugin ${shown.toolkit}; its tools are for tasks. connection_open does not change that.`,
           );
         }
-        if (shown === undefined || !isReadOnly(shown.hints)) {
+        if (shown === undefined) {
+          return failed(`no tool named ${args.name}; tool_search finds one.`);
+        }
+        if (!isReadOnly(shown.hints)) {
           return failed(
             `${args.name} changes something and only a task may call it: say so in your reply, then start a task or message one.`,
           );
@@ -206,8 +216,11 @@ export function catalogTools(host: HerderHost) {
             `there is no connection called ${args.connection}. There are: ${CONNECTIONS.map((c) => c.name).join(", ")}.`,
           );
         }
+        const c = catalog();
+        if (c?.isOpen(known.name) === true) return ok(`已经开着了：${known.name}。`);
         const why = args.why?.trim() ?? "";
         if (why !== "") {
+          asked.set(known.name, Date.now());
           await host.ask(`May I turn on ${known.name}? ${why}\n\n${known.notice}\n${RISK}`, [
             "打开",
             "不用",
@@ -216,8 +229,14 @@ export function catalogTools(host: HerderHost) {
             `asked the owner whether ${known.name} may be turned on. When the answer is 打开, call connection_open again with connection ${known.name} and no why.`,
           );
         }
-        const c = catalog();
-        if (c?.isOpen(known.name) === true) return ok(`已经开着了：${known.name}。`);
+        // No question without a reason: the owner is asked about a connection before it opens
+        // (ADR 0110), so a path that skips the ask is refused rather than trusted.
+        const at = asked.get(known.name);
+        if (at === undefined || Date.now() - at > ASK_WINDOW_MS) {
+          return failed(
+            `ask the owner first: call connection_open with connection ${known.name} and a why.`,
+          );
+        }
         try {
           return ok(await opener(known.name, args.app));
         } catch (error) {

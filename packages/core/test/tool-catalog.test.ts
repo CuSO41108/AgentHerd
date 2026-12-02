@@ -124,6 +124,34 @@ describe("ToolCatalog", () => {
     expect((await catalog.search("", "beta")).rows.map((r) => r.name)).toEqual(["B_ONE"]);
   });
 
+  it("filters by toolkit before the cut, and counts what it left out", async () => {
+    // The first SEARCH_MAX entries are all in one toolkit; the wanted ones come after them.
+    const others = Array.from({ length: SEARCH_MAX + 3 }, (_, i) => ({
+      name: `NOISE_${i}`,
+      description: "a tool",
+      hints: hints(),
+    }));
+    const catalog = new ToolCatalog([
+      source([
+        ...others,
+        { name: "INVITE", toolkit: "slack", hints: hints() },
+        { name: "POST", toolkit: "slack", hints: hints() },
+      ]),
+    ]);
+    const slack = await catalog.search("", "slack");
+    expect(slack.rows.map((r) => r.name)).toEqual(["INVITE", "POST"]);
+    // A cut answer still says how many more the words matched.
+    expect((await catalog.search("NOISE")).total).toBe(SEARCH_MAX + 3);
+  });
+
+  it("names a source that is always on, and counts one tool in the singular", async () => {
+    const catalog = new ToolCatalog([
+      source([{ name: "DOCS_CHECK", hints: hints() }]),
+      source([{ name: "GITHUB", hints: hints() }], { connection: "资讯" }),
+    ]);
+    expect(await catalog.openSources()).toEqual(["- always on: 1 tool", "- 资讯: 1 tool"]);
+  });
+
   it("finds nothing when the source is off, and names the connection to open", async () => {
     const catalog = new ToolCatalog([{ connection: "小红书", tools: () => undefined }]);
     expect((await catalog.search("小红书")).rows).toEqual([]);

@@ -57,9 +57,11 @@ tasks asking it, rather than each connection pushing its own list and its own pr
    takes a static list of connections from the tool's own definition (`资讯`, `自选股`, `雪球`,
    `小红书`, `知乎`, `企业微信`, `钉钉`, `飞书`, `Composio` with `app`), not their current state,
    so the tool keeps the prompt cache. The Herder asks the owner first, on a card with its reason
-   and that connection's risk notice; the tool answers `asked` at once and keeps no state. The
-   owner's tap comes back to the Herder as a turn, so a second call without `why` does the work:
-   the same path as the 应用连接 page, which sends the QR code or sign-in link to the owner only.
+   and that connection's risk notice; the tool answers `asked` at once and remembers only when it
+   asked. The owner's tap comes back to the Herder as a turn, so a second call without `why` does
+   the work: the same path as the 应用连接 page, which sends the QR code or sign-in link to the
+   owner only. That second call is refused unless the owner was asked about the same connection in
+   the last 10 minutes, so the model cannot skip the question.
    One call would need the tool to wait on the owner's answer, and a turn held open for minutes
    loses the reason it was started. Steps only the owner can take stay theirs: accepting a risk
    notice, scanning a code, pasting a key (never in chat, 06-security §2). A connection that is
