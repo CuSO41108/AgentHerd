@@ -506,19 +506,24 @@ describe("E2E-TASK-PUBLISH (ADR 0111)", () => {
     const { channel, herd, store } = await setup(
       ONE_PERMISSION("cancelled", "git push origin task"),
     );
-    let release = () => {};
-    const paused = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: entered, resolve: markEntered } = Promise.withResolvers<void>();
+    const { promise: paused, resolve: release } = Promise.withResolvers<void>();
     const target = vi
       .spyOn(Workspaces.prototype, "publishTarget")
       .mockImplementationOnce(async () => {
+        markEntered();
         await paused;
         return undefined;
       });
     try {
       const { taskId, turn } = await herd.startTask("mock", project, "fix it");
-      await vi.waitFor(() => expect(target).toHaveBeenCalledOnce());
+      // Mock startup can take more than vi.waitFor's default timeout on Windows CI.
+      await Promise.race([
+        entered,
+        turn.then(() => {
+          throw new Error("mock turn ended before resolving the publish target");
+        }),
+      ]);
       const itemId = store.openItems()[0]?.id;
       if (itemId === undefined) throw new Error("expected pending permission");
       await herd.cancelTurn(taskId);
