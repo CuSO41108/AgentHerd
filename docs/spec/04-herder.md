@@ -111,11 +111,12 @@ The Herder may add, never rewrite.
 | Mailbox | `mailbox_add`, `mailbox_change`, `mailbox_try`, `mailbox_list`, `mailbox_remove`, `letters_file`: sources code looks at (repositories, GitHub work, Gmail, 小红书/知乎, feeds, Hacker News, scripts) and timers, only when the owner asks ([ADR 0099](../adr/0099-a-mailbox-for-the-herder.md), [ADR 0100](../adr/0100-every-watch-and-schedule-is-a-mailbox-source.md)) |
 | Context | `compress`, `decompress`, `search_context`, `acp_status`: fold finished parts of its own conversation, find and show them again ([ADR 0045](../adr/0045-herder-context-folded-by-the-model.md)) |
 | Web | `web_search(query, source?, limit?)` (web results from DuckDuckGo, then Bing; `source: github` lists repositories, trying fewer words when all of them find nothing, [ADR 0085](../adr/0085-asked-for-projects-the-herder-names-real-ones.md); `source: research` asks the web, GitHub and Hacker News at once, at most 8 s, merged by link, [ADR 0086](../adr/0086-research-searches-several-sources-at-once.md)), `web_read(url, maxChars?)` (a public page as text; a GitHub repository's facts from the API; a GitHub issue page comes with its linked pull requests, open, closed and merged, from the API, [ADR 0102](../adr/0102-code-keeps-what-the-prompt-did-not.md)): read-only, public hosts only, for quick answers without a task ([ADR 0071](../adr/0071-look-things-up-and-keep-the-board-short.md)) |
-| Market | `stock_quote(query)` (live A-share, HK, US, ETF and broad index quotes from Tencent Finance when 腾讯自选股 is on; read-only, zero login, objective reference only; [ADR 0076](../adr/0076-westock-market-quotes-and-research-cli.md)), `fund_holdings(days?, account?)` (personal 雪球基金 holdings and recent N-day NAV gains when signed in; read-only, [ADR 0077](../adr/0077-xueqiu-danjuan-fund-holdings.md)) |
+| Catalog | `tool_search(query?, toolkit?)`, `tool_show(name, path?)`, `tool_call(name, args)`: every read-only tool of every source the owner turned on (news, quotes, fund holdings, 小红书, 知乎, 企业微信, 钉钉, Composio apps, plugins, documents), read when needed instead of sitting in the prompt ([ADR 0110](../adr/0110-one-tool-catalog-and-three-entry-tools.md), 09-agent-tools §1b). `connection_open(connection, why, app?)` asks the owner first on a card and starts the same work as the 应用连接 page; it never closes one |
 
-There is no tool to approve an item, write files or run shell commands. Every Herder tool call
-is checked by the guard list first; a match goes to the owner instead of running. Every call is
-written to the audit log.
+There is no tool to approve an item, write files or run shell commands, and `tool_call` runs only
+tools that change nothing (09-agent-tools §1b); anything that changes something is for a task. Every
+Herder tool call is checked by the guard list first; a match goes to the owner instead of running.
+Every call is written to the audit log.
 
 ### When the Herder runs
 
@@ -387,14 +388,16 @@ follows its tickets' pull requests ([ADR 0047](../adr/0047-follow-the-pull-reque
   of kind `social` (added when the platform is turned on); pausing it, or the switch in 应用连接,
   stops it; `session_list` shows platforms. Agents use the account through `XIAOHONGSHU_` and
   `ZHIHU_` tools; writes ask (ADR 0056).
-  The Herder's system prompt ends with the connected accounts (signed in or not) and apps, rebuilt
-  on the next turn after one changes; a 小红书 or 知乎 link starts a read-only task at once when
-  that account is signed in (ADR 0089).
-- **News and this Mac's tools** (ADR 0059, ADR 0076, ADR 0077). `feed_read` reads GitHub Trending, Hacker News or
-  arXiv; with `told: true` (a digest, often a schedule) the items are recorded and later reads
-  mark them `[told before]`, which the Herder leaves out. `stock_quote` reads live stock and index
-  quotes when 腾讯自选股 is enabled. `fund_holdings` reads personal 雪球基金 holdings and recent N-day
-  returns when connected. `session_start` adds what the host says the computer offers
+  The Herder's system prompt ends with which connections are open (signed in or not), one line
+  each, rebuilt on the next turn after one changes; their tools are not in the prompt but in the
+  catalog ([ADR 0110](../adr/0110-one-tool-catalog-and-three-entry-tools.md)). A 小红书 or 知乎
+  link starts a read-only task at once when that account is signed in (ADR 0089).
+- **News and this Mac's tools** (ADR 0059, ADR 0076, ADR 0077, ADR 0110). `tool_call` on
+  `GITHUB_TRENDING`, `HACKER_NEWS` or `ARXIV_SEARCH` reads the news; with `told: true` (a digest,
+  often a schedule) the items are recorded and later reads mark them `[told before]`, which the
+  Herder leaves out. `WESTOCK_QUOTE` reads live stock and index quotes when 腾讯自选股 is enabled, and
+  `DANJUAN_HOLDINGS` personal 雪球基金 holdings with recent N-day returns when connected; both are
+  read-only, so `tool_call` reaches them directly. `session_start` adds what the host says the computer offers
   (lark-cli signed in as the owner, the Obsidian vault, whether Tencent WeStock live quotes or the
   `westock` research CLI are available, and 雪球基金 read-only status when connected) to every new
   task's context.
@@ -610,15 +613,16 @@ words of the command.
 
 Git push requests from a task-copy session ask the owner even when `allowedSteps` includes
 `push` or the command changes directories. Existing owner deny rules still apply
-([ADR 0110](../adr/0110-a-task-push-publishes-a-clean-branch.md)), including when a guard asks.
-Use `git push <remote> <branch>` from inside the copy. The card shows the destination before
-the owner approves. A destination change or cancellation before the push starts stops the
-publish. The commit starts from the owner's committed tree and includes only changes attributed
-to the task, with ignored local files left out. AgentHerd holds unsupported pushes, pushes outside
-the copy, overlapping changes,
-file and directory conflicts, unresolved conflicts,
-protected branches, and existing branches it cannot verify as its own. Every outcome
-denies the original push and the card shows the result.
+([ADR 0111](../adr/0111-a-task-push-publishes-a-clean-branch.md)), including when a guard asks.
+Use `git push <remote> <branch>` from inside the copy. Before approval, the card shows the
+destination resolved from the command's directory in that copy. AgentHerd checks it again from
+the same directory before pushing. If the destination cannot be confirmed, has changed, or the
+turn is cancelled before the push starts, AgentHerd does not push. The commit starts from the
+owner's committed tree and includes only changes attributed to the task, with ignored local
+files left out. AgentHerd holds unsupported pushes, pushes outside the copy, overlapping changes,
+file and directory conflicts, unresolved conflicts, protected branches, and existing branches
+it cannot verify as its own. AgentHerd always denies the original push and shows the result on
+the card.
 If the task reverts its last published change, another publish updates the remote branch.
 
 ### Reviewer

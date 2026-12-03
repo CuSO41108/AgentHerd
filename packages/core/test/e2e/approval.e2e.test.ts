@@ -268,7 +268,7 @@ describe("E2E-BATCH (ADR 0056)", () => {
   });
 });
 
-describe("E2E-TASK-PUBLISH (ADR 0110)", () => {
+describe("E2E-TASK-PUBLISH (ADR 0111)", () => {
   function publishFixture() {
     const project = mkdtempSync(join(tmpdir(), "agentherd-publish-project-"));
     const remote = mkdtempSync(join(tmpdir(), "agentherd-publish-remote-"));
@@ -438,7 +438,7 @@ describe("E2E-TASK-PUBLISH (ADR 0110)", () => {
     expect(remoteRefs()).toBe("");
   });
 
-  it.each(["implicit", "changed"] as const)(
+  it.each(["implicit", "changed", "worktree"] as const)(
     "holds a push with an %s destination",
     async (kind) => {
       const { project, git, remoteRefs } = publishFixture();
@@ -446,6 +446,7 @@ describe("E2E-TASK-PUBLISH (ADR 0110)", () => {
       git("init", "--bare", "-q", "-b", "main", other);
       git("remote", "add", "fork", other);
       git("config", "remote.pushDefault", "fork");
+      if (kind === "worktree") git("config", "extensions.worktreeConfig", "true");
       const { channel, herd, store } = await setup(
         ONE_PERMISSION("deny", kind === "implicit" ? "git push" : "git push origin task"),
       );
@@ -456,12 +457,17 @@ describe("E2E-TASK-PUBLISH (ADR 0110)", () => {
       if (root === undefined) throw new Error("expected task copy");
       writeFileSync(join(root, "task.txt"), "task change\n");
       if (kind === "changed") git("remote", "set-url", "--push", "origin", other);
+      if (kind === "worktree") {
+        execFileSync("git", ["config", "--worktree", "remote.origin.pushurl", other], {
+          cwd: root,
+        });
+      }
       await channel.tap(view.itemId, "allow");
       await turn;
       expect((card.view as ItemView).final).toContain(
-        kind === "changed"
-          ? "The push destination changed"
-          : "Specify a configured remote and a branch explicitly",
+        kind === "implicit"
+          ? "Specify a configured remote and a branch explicitly"
+          : "The push destination changed",
       );
       expect(remoteRefs()).toBe("");
       expect(git("--git-dir", other, "for-each-ref", "refs/heads")).toBe("");

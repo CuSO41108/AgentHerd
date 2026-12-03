@@ -4,7 +4,6 @@
 import { statSync } from "node:fs";
 import { isAbsolute, join, posix, resolve, win32 } from "node:path";
 import {
-  type FeedSource,
   type HerderHost,
   headTail,
   NOTICE_ABOUT,
@@ -18,7 +17,7 @@ import {
 } from "@agentherd/core";
 import type { AgentTool, AgentToolResult } from "@agentherd/herder-loop";
 import { OUTBOUND_STEPS, type OutboundStep, stepsSaidIn } from "@agentherd/rules";
-import { arr, bool, int, num, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
+import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { agentForModel } from "./agent-models.ts";
 import { mailboxTools, sourceLine } from "./mailbox-tools.ts";
 import {
@@ -238,7 +237,7 @@ function westockLines(host: HerderHost): string[] {
     ];
   }
   return [
-    `Tencent WeStock (腾讯自选股): live quotes on via stock_quote; deep research CLI (westock): ${ws.cliReady ? "ready for tasks" : "not installed (tasks still get WESTOCK_QUOTE for live quotes; owner can install westock CLI in 应用连接)"}.`,
+    `Tencent WeStock (腾讯自选股): live quotes on (WESTOCK_QUOTE, through tool_call); deep research CLI (westock): ${ws.cliReady ? "ready for tasks" : "not installed (tasks still get WESTOCK_QUOTE for live quotes; owner can install westock CLI in 应用连接)"}.`,
   ];
 }
 
@@ -248,7 +247,7 @@ function danjuanLines(host: HerderHost): string[] {
   if (dj === undefined) return [];
   if (dj.ready) {
     return [
-      "雪球基金 (Danjuan Funds): connected; call fund_holdings for the owner's personal fund holdings and recent NAV gains.",
+      "雪球基金 (Danjuan Funds): connected; DANJUAN_HOLDINGS (through tool_call) reads the owner's personal fund holdings and recent NAV gains.",
     ];
   }
   if (!dj.enabled || dj.state === "off") {
@@ -462,46 +461,6 @@ const noticeLevelSchema = obj({
     description:
       "push = a message to the owner's phone; board = only the task's row on the task board; off = not shown at all",
   }),
-});
-
-const feedReadSchema = obj({
-  source: oneOf(["github-trending", "hacker-news", "arxiv"] as const, {
-    description: "github-trending, hacker-news or arxiv",
-  }),
-  since: opt(
-    oneOf(["daily", "weekly", "monthly"] as const, {
-      description: "GitHub Trending range; weekly on Hacker News gives the best stories",
-    }),
-  ),
-  language: opt(str({ description: "GitHub Trending language, such as python" })),
-  query: opt(str({ description: "search words (Hacker News, arXiv)" })),
-  limit: opt(num({ description: "how many, at most 30 (default 15)" })),
-  told: opt(
-    bool({
-      description:
-        "true when you are about to tell the owner these items (a digest): later reads mark them as told",
-    }),
-  ),
-});
-
-const stockQuoteSchema = obj({
-  query: str({
-    description:
-      'Market summary ("大盘"/"A股"/"港股"/"美股"/"指数") or one or more comma-separated stock/index/ETF names or codes (e.g. "腾讯控股", "600519", "NVDA,AAPL", "中证500")',
-  }),
-});
-
-const fundHoldingsSchema = obj({
-  days: opt(
-    int({
-      description: "Recent trading days of NAV gains/losses to compute (1-30, default 5)",
-    }),
-  ),
-  account: opt(
-    str({
-      description: "Optional sub-account name or ID filter",
-    }),
-  ),
 });
 
 export function herderTools(
@@ -896,68 +855,6 @@ export function herderTools(
       },
     };
     all.push(noticeTool as unknown as AgentTool);
-  }
-  const readFeed = host.readFeed;
-  if (readFeed !== undefined && (host.feeds?.() ?? []).length > 0) {
-    const feedTool = {
-      name: "feed_read",
-      label: "News",
-      description:
-        "Reads GitHub Trending, Hacker News or arXiv. Items marked [told before] were already in an earlier digest: leave them out unless the owner asks.",
-      parameters: feedReadSchema,
-      execute: async (
-        _id: string,
-        args: {
-          source: FeedSource;
-          since?: "daily" | "weekly" | "monthly";
-          language?: string;
-          query?: string;
-          limit?: number;
-          told?: boolean;
-        },
-      ) => {
-        const { source, told, ...query } = args;
-        const items = await readFeed(source, query, told === true);
-        if (items.length === 0) return ok("nothing found");
-        return ok(
-          items
-            .map((i) => `- ${i.seen ? "[told before] " : ""}${i.title} ${i.url}\n  ${i.about}`)
-            .join("\n"),
-        );
-      },
-    };
-    all.push(feedTool as unknown as AgentTool);
-  }
-  const stockQuote = host.stockQuote;
-  if (stockQuote !== undefined && (host.westock?.()?.enabled ?? true)) {
-    const stockTool = {
-      name: "stock_quote",
-      label: "Stock quotes",
-      description:
-        "Reads live stock, index, or ETF market quotes (price, change, pct, open, high/low, prevClose, turnover, turnover rate, PE, market cap) from Tencent Finance for A-shares, HK, US and major indices. Read-only, zero login. Never invent quotes; report numbers strictly as returned and note market data is objective reference only, not investment advice.",
-      parameters: stockQuoteSchema,
-      execute: async (_id: string, args: { query: string }) => {
-        if (host.westock?.()?.enabled === false) {
-          return ok("腾讯自选股 is turned off in 设置 › 应用连接; ask the owner to turn it on.");
-        }
-        return ok(await stockQuote(args.query));
-      },
-    };
-    all.push(stockTool as unknown as AgentTool);
-  }
-  const fundHoldings = host.fundHoldings;
-  if (fundHoldings !== undefined) {
-    const fundTool = {
-      name: "fund_holdings",
-      label: "Fund holdings",
-      description:
-        "Reads the owner's personal 雪球基金 (原蛋卷基金, danjuanfunds.com) portfolio: total assets, latest daily gain, holding gain/rate, per-fund shares & market value, and recent N trading days' NAV percentage changes and estimated P&L. Read-only. Never invent holdings or returns.",
-      parameters: fundHoldingsSchema,
-      execute: async (_id: string, args: { days?: number; account?: string }) => {
-        return ok(await fundHoldings(args));
-      },
-    };
-    all.push(fundTool as unknown as AgentTool);
   }
   all.push(...mailboxTools(host, turn));
   return all;

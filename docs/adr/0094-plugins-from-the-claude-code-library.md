@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-21
+- Changed by: [ADR 0110](0110-one-tool-catalog-and-three-entry-tools.md) (plugin tools and skills reach the Herder through the catalog; `plugin_call` and `plugin_skill` are gone)
 - Changes: [0041](0041-agent-tools-through-a-local-mcp-gateway.md) (the gateway also carries plugin tools)
 
 ## Context

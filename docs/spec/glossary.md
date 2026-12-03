@@ -32,5 +32,7 @@ new type, table, IPC channel or product string.
 | **Owner** | The one person allowed to act on items | admin, user (in code) |
 | **Card** | A channel message for one item | |
 | **Task** | One piece of work the Herder started for the owner, with its session(s) | job, ticket |
+| **Tool catalog** | The one list of every tool AgentHerd can run, from every source, reachable through `tool_search`, `tool_show` and `tool_call` ([ADR 0110](../adr/0110-one-tool-catalog-and-three-entry-tools.md)) | router, registry, tool list |
+| **Connection** | One app, account or source the owner turned on in 应用连接 (Composio toolkit, 小红书, 知乎, news, 自选股, 雪球基金, plugins, 企业微信, 钉钉, 飞书) | integration, provider, source (for one connection) |
 | **Edge tuck** | The pet's resting position at the left or right edge of the desktop after the owner drops it there with an outward push | |
 | **Edge grip** | The pose in which a tucked pet holds the desktop edge with both hands and shows its head on the visible side | |

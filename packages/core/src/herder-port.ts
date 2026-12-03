@@ -20,6 +20,7 @@ import type { Schedule } from "./schedules.ts";
 import type { DecisionRow, TranscriptEntry } from "./store.ts";
 import type { Task } from "./tasks.ts";
 import type { CoreTexts } from "./texts.ts";
+import type { ToolCatalog } from "./tool-catalog.ts";
 
 /** Public news sources the host reads (ADR 0059). */
 export const FEED_SOURCES = ["github-trending", "hacker-news", "arxiv"] as const;
@@ -204,6 +205,16 @@ export interface HerderHost {
   fundHoldings?(query?: { days?: number; account?: string }): Promise<string>;
   /** Lines every new task gets: tools on this computer the agent can use (ADR 0059, ADR 0076, ADR 0077). */
   toolNotes?(): string[];
+  /**
+   * Every tool of every source, and the same object the task gateway reads
+   * (docs/spec/09-agent-tools.md §1b, ADR 0110). Absent → no `tool_search` and friends.
+   */
+  catalog?(): ToolCatalog | undefined;
+  /**
+   * Turns one connection on, as the 应用连接 page does (ADR 0110). Resolves with a line for the
+   * owner, in Chinese; throws with a reason the Herder can tell them. Never closes anything.
+   */
+  openConnection?(name: string, app?: string): Promise<string>;
   /** Watched sources that are failing now (ADR 0050). */
   sources?(): SourceState[];
   /** How each informational notice reaches the owner (ADR 0061). */

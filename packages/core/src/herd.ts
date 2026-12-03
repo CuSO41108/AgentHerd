@@ -150,6 +150,7 @@ export class Herd {
         },
         {
           ...(opts.apps === undefined ? {} : { apps: opts.apps }),
+          ...(opts.catalog === undefined ? {} : { catalog: opts.catalog }),
           approve: (taskId, calls) => approveAppCalls(this.ctx, taskId, calls),
           checkPreflight: (taskId, call) => blockDeniedOfficePreflight(this.ctx, taskId, call),
           denied: (title) => this.texts.appDenied(title),
@@ -273,6 +274,13 @@ export class Herd {
       models: () => this.opts.agentModels?.list() ?? [],
       apps: () => this.opts.appNames?.() ?? [],
       toolNotes: () => this.opts.toolNotes?.() ?? [],
+      ...(this.opts.catalog === undefined ? {} : { catalog: () => this.opts.catalog?.() }),
+      ...(this.opts.openConnection === undefined
+        ? {}
+        : {
+            openConnection: (name: string, app?: string) =>
+              (this.opts.openConnection as NonNullable<HerdOptions["openConnection"]>)(name, app),
+          }),
       ...(this.opts.feeds === undefined
         ? {}
         : {

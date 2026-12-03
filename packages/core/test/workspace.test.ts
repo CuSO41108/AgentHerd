@@ -74,13 +74,14 @@ describe("Workspaces", () => {
 
 describe("clean task publish", () => {
   const taskId = "task-publish";
-  const options = {
+  const options = (dir: string) => ({
     taskId,
     taskTitle: "Fix the bug",
     remote: "origin",
     branch: "task",
-    pushUrl: "",
-  };
+    pushUrl: remote,
+    dir,
+  });
   let remote: string;
   let spaces: Workspaces;
 
@@ -88,7 +89,6 @@ describe("clean task publish", () => {
     remote = join(dir, "remote.git");
     git("init", "--bare", "-q", "-b", "main", remote);
     git("remote", "add", "origin", remote);
-    options.pushUrl = remote;
     spaces = new Workspaces(home);
   });
 
@@ -116,14 +116,31 @@ describe("clean task publish", () => {
     expect(ws.cwd).toBe(ws.root);
     expect(read(join(ws.cwd, ".env"))).toBe("local setting\n");
     const target = await spaces.publishTarget(ws, ws.cwd, "origin", "task");
-    expect(target).toEqual({ remote: "origin", branch: "task", pushUrl: remote });
+    expect(target).toEqual({ dir: ws.cwd, remote: "origin", branch: "task", pushUrl: remote });
     writeFileSync(join(ws.cwd, "task.txt"), "task file\n");
-    expect(await spaces.publish(ws, options)).toMatchObject({
+    expect(await spaces.publish(ws, options(ws.cwd))).toMatchObject({
       kind: "pushed",
       files: ["task.txt"],
     });
     expect(remoteFiles()).toContain("task.txt");
     expect(remoteFiles()).not.toContain(".env");
+  });
+
+  it("publishes to the task worktree's configured remote", { timeout: 20_000 }, async () => {
+    const taskRemote = join(dir, "task-remote.git");
+    git("init", "--bare", "-q", "-b", "main", taskRemote);
+    git("config", "extensions.worktreeConfig", "true");
+    const ws = await spaces.create(taskId, project);
+    at(ws.cwd, "config", "--worktree", "remote.origin.pushurl", taskRemote);
+    const target = await spaces.publishTarget(ws, ws.cwd, "origin", "task");
+    expect(target).toEqual({ dir: ws.cwd, remote: "origin", branch: "task", pushUrl: taskRemote });
+    if (target === undefined || target === "outside-copy") throw new Error("expected target");
+    writeFileSync(join(ws.cwd, "task.txt"), "task file\n");
+    expect(await spaces.publish(ws, { ...options(ws.cwd), ...target })).toMatchObject({
+      kind: "pushed",
+    });
+    expect(at(taskRemote, "show", "task:task.txt")).toBe("task file");
+    expectEmptyRemote();
   });
 
   it("publishes the task's increment without staged, working, untracked or ignored owner files", {
@@ -151,7 +168,7 @@ describe("clean task publish", () => {
     git("config", "remote.origin.push", "refs/heads/*:refs/heads/*");
     git("config", "push.followTags", "true");
     git("tag", "-am", "owner tag", "owner-tag");
-    expect(await spaces.publish(ws, options)).toMatchObject({
+    expect(await spaces.publish(ws, options(ws.cwd))).toMatchObject({
       kind: "pushed",
       files: ["task.txt"],
     });
@@ -172,7 +189,7 @@ describe("clean task publish", () => {
     const ws = await spaces.create(taskId, project);
     at(ws.cwd, "add", "-f", ".env");
     at(ws.cwd, "commit", "-qm", "agent");
-    expect(await spaces.publish(ws, options)).toEqual({
+    expect(await spaces.publish(ws, options(ws.cwd))).toEqual({
       kind: "held",
       reason: "nothing-to-publish",
     });
@@ -190,7 +207,11 @@ describe("clean task publish", () => {
     if (timing !== "at start") edit();
     if (timing === "committed") git("commit", "-qam", "owner");
     writeFileSync(join(ws.cwd, "a.txt"), "task edit\n");
-    expect(await spaces.publish(ws, options)).toEqual({ kind: "held", reason, paths: ["a.txt"] });
+    expect(await spaces.publish(ws, options(ws.cwd))).toEqual({
+      kind: "held",
+      reason,
+      paths: ["a.txt"],
+    });
     expectEmptyRemote();
   });
 
@@ -200,7 +221,7 @@ describe("clean task publish", () => {
     git("add", "a.txt");
     writeFileSync(join(project, "a.txt"), "a1\n");
     writeFileSync(join(ws.cwd, "a.txt"), "task version\n");
-    expect(await spaces.publish(ws, options)).toEqual({
+    expect(await spaces.publish(ws, options(ws.cwd))).toEqual({
       kind: "held",
       reason: "owner-working-change",
       paths: ["a.txt"],
@@ -215,7 +236,10 @@ describe("clean task publish", () => {
     });
     const ws = await spaces.create(taskId, project);
     writeFileSync(join(ws.cwd, "task.txt"), "task version\n");
-    expect(await spaces.publish(ws, options)).toEqual({ kind: "held", reason: "branch-exists" });
+    expect(await spaces.publish(ws, options(ws.cwd))).toEqual({
+      kind: "held",
+      reason: "branch-exists",
+    });
     expect(at(remote, "rev-parse", "task")).toBe(ws.startHead);
   });
 
@@ -226,7 +250,7 @@ describe("clean task publish", () => {
     if (when === "before") await spaces.beforeTurn(ws, taskId);
     else await spaces.afterTurn(ws, taskId);
     expect(read(join(ws.cwd, "owner.txt"))).toBe("owner only\n");
-    expect(await spaces.publish(ws, options)).toMatchObject({
+    expect(await spaces.publish(ws, options(ws.cwd))).toMatchObject({
       kind: "pushed",
       files: ["task.txt"],
     });
@@ -236,13 +260,19 @@ describe("clean task publish", () => {
   it("publishes a deletion and fast-forwards a repeat publish", { timeout: 20_000 }, async () => {
     const ws = await spaces.create(taskId, project);
     at(ws.cwd, "rm", "b.txt");
-    expect(await spaces.publish(ws, options)).toMatchObject({ kind: "pushed", files: ["b.txt"] });
+    expect(await spaces.publish(ws, options(ws.cwd))).toMatchObject({
+      kind: "pushed",
+      files: ["b.txt"],
+    });
     const first = at(remote, "rev-parse", "task");
     expect(remoteFiles()).not.toContain("b.txt");
     expect(await spaces.afterTurn(ws, taskId)).toEqual({ applied: ["b.txt"], conflicts: [] });
     await spaces.beforeTurn(ws, taskId);
     writeFileSync(join(ws.cwd, "c.txt"), "second edit\n");
-    expect(await spaces.publish(ws, options)).toMatchObject({ kind: "pushed", files: ["c.txt"] });
+    expect(await spaces.publish(ws, options(ws.cwd))).toMatchObject({
+      kind: "pushed",
+      files: ["c.txt"],
+    });
     expect(at(remote, "rev-parse", "task^")).toBe(first);
     expect(remoteFiles()).toEqual([".gitignore", "a.txt", "c.txt"]);
   });
@@ -250,7 +280,7 @@ describe("clean task publish", () => {
   it("fast-forwards a repeat publish that reverts the last task change", async () => {
     const ws = await spaces.create(taskId, project);
     writeFileSync(join(ws.cwd, "task.txt"), "task edit\n");
-    expect(await spaces.publish(ws, options)).toMatchObject({
+    expect(await spaces.publish(ws, options(ws.cwd))).toMatchObject({
       kind: "pushed",
       files: ["task.txt"],
     });
@@ -258,13 +288,13 @@ describe("clean task publish", () => {
     await spaces.afterTurn(ws, taskId);
     await spaces.beforeTurn(ws, taskId);
     rmSync(join(ws.cwd, "task.txt"));
-    expect(await spaces.publish(ws, options)).toMatchObject({
+    expect(await spaces.publish(ws, options(ws.cwd))).toMatchObject({
       kind: "pushed",
       files: ["task.txt"],
     });
     expect(at(remote, "rev-parse", "task^")).toBe(first);
     expect(remoteFiles()).not.toContain("task.txt");
-    expect(await spaces.publish(ws, options)).toEqual({
+    expect(await spaces.publish(ws, options(ws.cwd))).toEqual({
       kind: "held",
       reason: "nothing-to-publish",
     });
@@ -281,7 +311,7 @@ describe("clean task publish", () => {
     writeFileSync(join(ws.cwd, "task.txt"), "task edit\n");
     expect(
       await spaces.publish(ws, {
-        ...options,
+        ...options(ws.cwd),
         beforePush: () => (cancelled ? "cancelled" : undefined),
       }),
     ).toEqual({ kind: "cancelled" });
@@ -302,7 +332,7 @@ describe("clean task publish", () => {
       }
       git("add", "--", ownerPath);
       git("commit", "-qm", "owner file");
-      expect(await spaces.publish(ws, options)).toEqual({
+      expect(await spaces.publish(ws, options(ws.cwd))).toEqual({
         kind: "held",
         reason: "path-conflict",
         paths: [taskPath, ownerPath],
@@ -317,7 +347,7 @@ describe("clean task publish", () => {
     git("add", "owner.txt");
     git("commit", "-qm", "owner commit");
     writeFileSync(join(ws.cwd, "task.txt"), "task file\n");
-    expect(await spaces.publish(ws, options)).toMatchObject({
+    expect(await spaces.publish(ws, options(ws.cwd))).toMatchObject({
       kind: "pushed",
       files: ["task.txt"],
     });
@@ -332,7 +362,7 @@ describe("clean task publish", () => {
     at(ws.cwd, "update-index", "--add", "--cacheinfo", `120000,${blob},link`);
     at(ws.cwd, "commit", "-qm", "add symlink");
     at(ws.cwd, "checkout-index", "--", "link");
-    expect(await spaces.publish(ws, options)).toEqual({
+    expect(await spaces.publish(ws, options(ws.cwd))).toEqual({
       kind: "held",
       reason: "non-regular-file",
       paths: ["link"],
@@ -357,7 +387,10 @@ describe("clean task publish", () => {
     git("config", "--unset", "user.email");
     const ws = await spaces.create(taskId, project);
     writeFileSync(join(ws.cwd, "task.txt"), "task file\n");
-    expect(await spaces.publish(ws, options)).toEqual({ kind: "failed", message: "identity" });
+    expect(await spaces.publish(ws, options(ws.cwd))).toEqual({
+      kind: "failed",
+      message: "identity",
+    });
     expectEmptyRemote();
   });
 
@@ -366,7 +399,7 @@ describe("clean task publish", () => {
     const ws = await spaces.create(taskId, project);
     writeFileSync(join(ws.cwd, "task.txt"), "task edit\n");
     for (const branch of ["owner", "main"]) {
-      expect(await spaces.publish(ws, { ...options, branch })).toEqual({
+      expect(await spaces.publish(ws, { ...options(ws.cwd), branch })).toEqual({
         kind: "held",
         reason: "owner-branch",
       });
@@ -378,7 +411,7 @@ describe("clean task publish", () => {
     const ws = await spaces.create(taskId, project);
     const nested = join(ws.cwd, "nested");
     at(ws.cwd, "clone", "-q", "--", project, nested);
-    expect(await spaces.publish(ws, options)).toEqual({
+    expect(await spaces.publish(ws, options(ws.cwd))).toEqual({
       kind: "held",
       reason: "non-regular-file",
       paths: ["nested"],

@@ -139,6 +139,7 @@ export type PublishHold =
   | "nothing-to-publish";
 
 export interface PublishTarget {
+  dir: string;
   remote: string;
   branch: string;
   /** May contain credentials. Do not store it or put it on a card. */
@@ -370,8 +371,8 @@ export class Workspaces {
     if (relative(realpathSync.native(ws.root), realpathSync.native(root)) !== "")
       return "outside-copy";
     if (remote === undefined || branch === undefined) return undefined;
-    const pushUrl = await this.pushUrl(ws.top, remote);
-    if (pushUrl !== undefined) return { remote, branch, pushUrl };
+    const pushUrl = await this.pushUrl(dir, remote);
+    if (pushUrl !== undefined) return { dir, remote, branch, pushUrl };
   }
 
   async publish(
@@ -395,13 +396,17 @@ export class Workspaces {
     ) {
       return { kind: "held", reason: "unsupported-form" };
     }
-    const { taskId, taskTitle, remote, branch, pushUrl: url, beforePush } = options;
+    const { dir, taskId, taskTitle, remote, branch, pushUrl: url, beforePush } = options;
     const held = (reason: PublishHold, paths?: string[]): PublishResult =>
       paths === undefined ? { kind: "held", reason } : { kind: "held", reason, paths };
     const stopped = (): PublishResult | undefined => {
       const reason = beforePush?.();
       if (reason === "cancelled") return { kind: "cancelled" };
       if (reason !== undefined) return held(reason);
+    };
+    const sameDestination = async (): Promise<boolean> => {
+      const target = await this.publishTarget(ws, dir, remote, branch);
+      return typeof target === "object" && target.pushUrl === url;
     };
     try {
       return await this.locked(top, async (): Promise<PublishResult> => {
@@ -488,8 +493,8 @@ export class Workspaces {
         const blocked = pathConflict(currentHead, apply);
         if (blocked !== undefined) return held("path-conflict", blocked);
 
-        if ((await this.pushUrl(top, remote)) !== url) return held("destination-changed");
-        const { defaultRef, tip } = await this.remoteRefs(top, url, ref);
+        if (!(await sameDestination())) return held("destination-changed");
+        const { defaultRef, tip } = await this.remoteRefs(dir, url, ref);
         if (defaultRef === ref) return held("owner-branch");
         if (previous !== undefined) {
           if (tip !== previous.commit) return held("remote-moved");
@@ -539,7 +544,7 @@ export class Workspaces {
             overlaps.map(({ path }) => path),
           );
         if (branch === (await this.currentBranch(top))) return held("owner-branch");
-        if ((await this.pushUrl(top, remote)) !== url) return held("destination-changed");
+        if (!(await sameDestination())) return held("destination-changed");
         const stoppedBeforePush = stopped();
         if (stoppedBeforePush !== undefined) return stoppedBeforePush;
         // Require the advertised ref to still be absent or our exact previous commit.
@@ -556,10 +561,10 @@ export class Workspaces {
               url,
               `${commit}:${ref}`,
             ],
-            { cwd: top, env: { GIT_TERMINAL_PROMPT: "0" } },
+            { cwd: dir, env: { GIT_TERMINAL_PROMPT: "0" } },
           );
         } catch (error) {
-          const latestRemote = await this.remoteRefs(top, url, ref);
+          const latestRemote = await this.remoteRefs(dir, url, ref);
           // The connection can fail after the remote accepts the commit.
           if (latestRemote.tip !== commit) {
             if (latestRemote.tip !== tip)

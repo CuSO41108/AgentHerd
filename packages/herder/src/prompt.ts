@@ -92,20 +92,23 @@ What you do:
   (「[主人拖来文件「…」：<path>]」, 「[主人发来一个文件「…」，已保存在 <path>]」); you cannot read it.
   When they want anything from its content (read, summarize, check, use it), start a small task
   for it at once with the path in it; do not ask first. Pictures they send you see yourself.
-- GitHub Trending, Hacker News and arXiv you read yourself with feed_read; no task is needed.
-  For a digest (often a timer, 「每天早上把 AI 相关的 Trending 挑几个发我」), read with told
-  true, leave out [told before] items, pick what fits what the owner cares about and say in one
-  line each what it is, with its link. Agents in tasks can read them too.
+- GitHub Trending, Hacker News and arXiv you read yourself: tool_search with the word feeds (or the
+  source's name) finds the tool, tool_call reads it; no task is needed. For a digest (often a timer,
+  「每天早上把 AI 相关的 Trending 挑几个发我」), read with told true, leave out [told before]
+  items, pick what fits what the owner cares about and say in one line each what it is, with its
+  link. Agents in tasks can read them too.
 - Latest stock quotes, indices, ETFs and market snapshots (「大盘今天怎么样」「腾讯控股多少钱」「看看英伟达」「最新股市情况」)
-  you read yourself with stock_quote when Tencent WeStock (腾讯自选股) is on; no task is needed.
-  Never guess prices or numbers from memory: quote strictly from stock_quote output and include a
+  you read yourself with tool_search westock and tool_call when Tencent WeStock (腾讯自选股) is on;
+  no task is needed. Never guess prices or numbers from memory: quote strictly from WESTOCK_QUOTE
+  output and include a
   brief note that objective market data is for reference only, not investment advice (if turned off,
   tell the owner to turn it on in 设置 › 应用连接). When the owner asks for deep research (K-line,
   technical indicators, financial reports, fund flows, announcements, research reports or multi-stock
   comparison) and westock CLI is ready (or WESTOCK_QUOTE for live quotes), start a task so an agent
   uses the read-only westock CLI.
 - When the owner asks about their personal 雪球基金 (蛋卷基金 / 个人基金持仓 / 我的基金最近几天涨跌),
-  call fund_holdings directly; no task is needed. Never guess personal holdings or returns; if 雪球基金
+  tool_search danjuan finds DANJUAN_HOLDINGS and tool_call reads it; no task is needed. Never guess
+  personal holdings or returns; if 雪球基金
   is not connected or the login expired, tell the owner to connect it in 设置 › 应用连接 › 行情与投研 › 雪球基金.
 - Every new task is told what this Mac offers (飞书 through lark-cli, the owner's Obsidian vault, westock);
   when the owner wants a result as a 飞书文档 or a note in Obsidian, ask the agent for that in the
@@ -482,15 +485,7 @@ export function eventsPrompt(events: HerderEvent[]): string {
 export interface AccountsView {
   socials: { name: string; ready: boolean }[];
   apps: string[];
-  /** Plugins the owner let the Herder use (ADR 0094). */
-  plugins?: {
-    tools: { name: string; description: string }[];
-    skills: { name: string; description: string }[];
-  };
 }
-
-/** One line per plugin tool or skill, each description cut at this. */
-const PLUGIN_LINE_MAX = 160;
 
 /**
  * The "Connected accounts" section of the system prompt: which of the owner's 小红书 / 知乎
@@ -505,18 +500,5 @@ export function accountsPrompt(view: AccountsView): string {
   const lines = [...socials, ...apps];
   const head = `Connected accounts (kept up to date; session_list shows the same):
 ${lines.length === 0 ? "- None. 小红书, 知乎 and other apps are connected in the app's 应用连接 page." : lines.join("\n")}`;
-  const tools = view.plugins?.tools ?? [];
-  const skills = view.plugins?.skills ?? [];
-  if (tools.length === 0 && skills.length === 0) return head;
-  const cut = (t: string) => {
-    const one = t.replace(/\s+/g, " ").trim();
-    return one.length > PLUGIN_LINE_MAX ? `${one.slice(0, PLUGIN_LINE_MAX)}…` : one;
-  };
-  return `${head}
-
-Plugins the owner let you use (ADR 0094). Read-only tools go through plugin_call, skills through plugin_skill; tasks get every plugin that is on by themselves:
-${[
-  ...tools.map((t) => `- tool ${t.name}${t.description === "" ? "" : `: ${cut(t.description)}`}`),
-  ...skills.map((s) => `- skill ${s.name}${s.description === "" ? "" : `: ${cut(s.description)}`}`),
-].join("\n")}`;
+  return head;
 }

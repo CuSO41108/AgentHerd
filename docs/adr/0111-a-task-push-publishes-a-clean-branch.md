@@ -1,4 +1,4 @@
-# ADR 0110: A task push publishes a clean branch
+# ADR 0111: A task push publishes a clean branch
 
 - Status: Accepted
 - Date: 2026-11-29
@@ -15,13 +15,14 @@ commits only its own files. The copy can also contain ignored local settings suc
 A Git push request from a task-copy session asks the owner even if `allowedSteps` includes
 `push`. Existing owner deny rules still apply. Changing directories in a command does not
 change the session's approval policy. AgentHerd handles standalone pushes from inside the copy
-that explicitly name one branch and one configured remote. The card shows the destination before
-approval. If the destination changes or the turn is cancelled before the push starts, AgentHerd
-does not push. An owner deny rule still blocks publication when a guard sends the request to the
-owner. AgentHerd compares the copy with its owner-only baseline. It uses a temporary index based on
-the owner's committed tree to build a commit of the task's changes. The commit uses the
-owner's configured Git identity and names the task in its message. Ignored local files
-stay out of the publish.
+that explicitly name one branch and one configured remote. The card shows the destination
+resolved from the command's directory in the task copy. AgentHerd checks it from the same
+directory before pushing. If the destination cannot be confirmed, has changed, or the turn
+is cancelled before the push starts, AgentHerd does not push. An owner deny rule still blocks
+publication when a guard sends the request to the owner. AgentHerd compares the copy with its
+owner-only baseline. It uses a temporary index based on the owner's committed tree to build a
+commit of the task's changes. The commit uses the owner's configured Git identity and names the
+task in its message. Ignored local files stay out of the publish.
 
 AgentHerd holds the publish when file ownership overlaps or is unclear, when a committed
 file and a task file require the same path as a file and a directory, when the target is
