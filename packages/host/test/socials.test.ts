@@ -74,13 +74,14 @@ function fakeServer(signedIn: boolean, loginAnswer?: () => Response) {
   return { calls, fetchFn };
 }
 
-function platform(signedIn: boolean, loginAnswer?: () => Response) {
+function platform(signedIn: boolean, loginAnswer?: () => Response, os?: NodeJS.Platform) {
   const server = fakeServer(signedIn, loginAnswer);
   const env: NodeJS.ProcessEnv[] = [];
   const states: string[] = [];
   const home = join("/tmp", "agentherd-xhs-test");
   const x: Xiaohongshu = new Xiaohongshu({
     home,
+    platform: os,
     seed: 7,
     changed: () => states.push(x.state),
     fetch: server.fetchFn,
@@ -94,6 +95,20 @@ function platform(signedIn: boolean, loginAnswer?: () => Response) {
   });
   return { x, home, server, env, states };
 }
+
+function failedLogin(body: unknown): () => Response {
+  return () =>
+    new Response(JSON.stringify(body), {
+      status: 500,
+      headers: { "content-type": "application/json" },
+    });
+}
+
+const leaklessFailure = {
+  Op: "fork/exec",
+  Path: "C:\\Users\\x\\AppData\\Local\\Temp\\leakless-amd64-adb80298fa6a3af7ced8b1c9b5f18007\\leakless.exe",
+  Err: 225,
+};
 
 describe("小红书 (ADR 0058)", () => {
   it("starts with its own token and cookie file, and reads the sign-in", async () => {
@@ -118,11 +133,6 @@ describe("小红书 (ADR 0058)", () => {
   });
 
   it("says what the server's error was, never [object Object]", async () => {
-    const failing = (body: unknown) => () =>
-      new Response(JSON.stringify(body), {
-        status: 500,
-        headers: { "content-type": "application/json" },
-      });
     const cases: [unknown, string][] = [
       [
         { error: "服务器内部错误", code: "INTERNAL_ERROR", details: {} },
@@ -136,27 +146,41 @@ describe("小红书 (ADR 0058)", () => {
         { error: "服务器内部错误", details: { reason: "browser closed" } },
         '小红书 login/status: 服务器内部错误 ({"reason":"browser closed"})',
       ],
-      [
-        {
-          // Windows Security quarantines go-rod's helper (xpzouying/xiaohongshu-mcp#879): the
-          // owner gets the command that unblocks it, not the raw fork/exec details.
-          error: "服务器内部错误",
-          details: {
-            Op: "fork/exec",
-            Path: "C:\\Users\\x\\AppData\\Local\\Temp\\leakless-amd64-adb80298fa6a3af7ced8b1c9b5f18007\\leakless.exe",
-            Err: 225,
-          },
-        },
-        '小红书 login/status: Windows 安全中心把小红书的辅助程序 leakless.exe 当成病毒拦了（误报）。以管理员身份运行 Add-MpPreference -ExclusionPath "C:\\Users\\x\\AppData\\Local\\Temp\\leakless-amd64-adb80298fa6a3af7ced8b1c9b5f18007" 后重试。',
-      ],
     ];
     for (const [body, problem] of cases) {
-      const { x } = platform(true, failing(body));
+      const { x } = platform(true, failedLogin(body));
       await x.start();
       expect(x.state).toBe("failed");
       expect(x.problem).toBe(problem);
       x.stop();
     }
+  });
+
+  it("points owners to Protection History when Windows blocks the browser helper", async () => {
+    const { x } = platform(
+      true,
+      failedLogin({ error: "服务器内部错误", details: leaklessFailure }),
+      "win32",
+    );
+    await x.start();
+    expect(x.state).toBe("failed");
+    expect(x.problem).toBe(
+      "小红书 login/status: Windows 报告浏览器辅助程序 leakless.exe 因检测到病毒或潜在有害软件而无法运行（错误 225）。请查看 Windows 安全中心的保护历史记录；上游问题：https://github.com/xpzouying/xiaohongshu-mcp/issues/879",
+    );
+    x.stop();
+  });
+
+  it.each([
+    ["access denied", "win32", { ...leaklessFailure, Err: 5 }],
+    ["a different operation", "win32", { ...leaklessFailure, Op: "open" }],
+    ["a different directory", "win32", { ...leaklessFailure, Path: "C:\\tools\\leakless.exe" }],
+    ["a path without a directory", "win32", { ...leaklessFailure, Path: "leakless.exe" }],
+    ["a non-Windows host", "linux", leaklessFailure],
+  ] as const)("preserves the server error for %s", async (_reason, os, details) => {
+    const { x } = platform(true, failedLogin({ error: "服务器内部错误", details }), os);
+    await x.start();
+    expect(x.problem).toBe(`小红书 login/status: 服务器内部错误 (${JSON.stringify(details)})`);
+    x.stop();
   });
 
   it("gives no tools until signed in", async () => {

@@ -9,7 +9,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { arch, platform } from "node:os";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import { killTree } from "@agentherd/acp-client";
 import type {
   AppToolInfo,
@@ -97,19 +97,17 @@ function detailsText(details: unknown): string {
   return text === "{}" || text === "[]" ? "" : text;
 }
 
-/**
- * The temp directory of go-rod's `leakless.exe` helper, when the failure is Windows Security
- * quarantining it (xpzouying/xiaohongshu-mcp#879): the browser cannot start, and the owner needs
- * the one command that unblocks it. Anything else gets the server's own words.
- */
-function leaklessDir(details: unknown): string | undefined {
-  if (details === null || typeof details !== "object") return undefined;
-  const path = (details as { Path?: unknown }).Path;
-  if (typeof path !== "string") return undefined;
-  const at = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"));
-  const name = path.slice(at + 1);
-  if (name !== "leakless.exe" && name !== "leakless") return undefined;
-  return path.slice(0, at);
+/** Win32 error 225 reports a malware or PUA block, not whether the detection was correct. */
+function isLeaklessBlocked(details: unknown): boolean {
+  if (details === null || typeof details !== "object") return false;
+  const { Op, Path, Err } = details as { Op?: unknown; Path?: unknown; Err?: unknown };
+  return (
+    Op === "fork/exec" &&
+    Err === 225 &&
+    typeof Path === "string" &&
+    win32.isAbsolute(Path) &&
+    /[\\/]leakless-amd64-[a-f0-9]{32}[\\/]leakless\.exe$/i.test(Path)
+  );
 }
 
 const KIND_TAB: Record<SocialKind, string> = {
@@ -279,10 +277,9 @@ export class Xiaohongshu implements SocialSource {
     });
     const json = (await res.json().catch(() => ({}))) as Wrapped<T>;
     if (!res.ok || json.success === false) {
-      const blocked = leaklessDir(json.details);
-      if (blocked !== undefined) {
+      if ((this.opts.platform ?? platform()) === "win32" && isLeaklessBlocked(json.details)) {
         throw new Error(
-          `小红书 ${path}: Windows 安全中心把小红书的辅助程序 leakless.exe 当成病毒拦了（误报）。以管理员身份运行 Add-MpPreference -ExclusionPath "${blocked}" 后重试。`,
+          `小红书 ${path}: Windows 报告浏览器辅助程序 leakless.exe 因检测到病毒或潜在有害软件而无法运行（错误 225）。请查看 Windows 安全中心的保护历史记录；上游问题：https://github.com/xpzouying/xiaohongshu-mcp/issues/879`,
         );
       }
       const details = detailsText(json.details);

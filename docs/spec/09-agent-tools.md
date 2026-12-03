@@ -184,11 +184,11 @@ and does not know the 小红书 cookies. Its MCP tools reach agents beside the
 Composio ones as `XIAOHONGSHU_<TOOL>` (`get_login_qrcode` and `delete_cookies` hidden); the
 approval rules above apply, and publish/comment/reply/like/favorite leave the computer (ADR 0056).
 Notices for the owner come from its REST API (`notifications/unread`, `notifications/list`), not
-from agents. A failed answer shows the server's error and its details in words, except the one
-known Windows failure: Windows Security quarantines go-rod's `leakless.exe` helper as
-`Trojan:Win32/Kepavll!rfn` (xpzouying/xiaohongshu-mcp#879), so the browser cannot start
-(`fork/exec …: 225`); that answer names the elevated `Add-MpPreference -ExclusionPath` command for
-the helper's temp directory instead.
+from agents. A failed answer shows the server's error and details in words. If Windows reports
+error 225 when launching the `leakless.exe` browser helper, 应用连接 explains the block and points
+to Windows Security's Protection History and the
+[upstream report](https://github.com/xpzouying/xiaohongshu-mcp/issues/879), without recommending
+changes to security settings.
 
 知乎 has no maintained server and its web API signs requests, so the host keeps a headless Chrome
 (or Microsoft Edge on Windows)

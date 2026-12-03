@@ -85,13 +85,12 @@ notice before a platform is turned on, and one page 「应用连接」 that list
   Windows Registry proxy settings (`HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY`/`NODE_USE_ENV_PROXY`)
   to the host, CLI, and Feishu network traffic.
 
-## Amendment (2026-11-30): Windows Security quarantines the browser helper
+## Amendment (2026-11-30): Windows blocks the browser helper
 
-- Windows Security flags go-rod's `leakless.exe` helper (extracted to
-  `%TEMP%\leakless-<arch>-<version>\`) as `Trojan:Win32/Kepavll!rfn`, so the browser cannot start
-  (`fork/exec …: 225`; xpzouying/xiaohongshu-mcp#879). 应用连接 shows the elevated
-  `Add-MpPreference -ExclusionPath "<dir>"` command for that temp directory instead of the server's
-  raw details.
-- The directory carries the leakless version hash, so a new `xiaohongshu-mcp` version needs the
-  exclusion added again. Remove the hint once upstream disables leakless (headless_browser would
-  call `l.Leakless(false)` on Windows).
+- On Windows, `fork/exec` error 225 for go-rod's `leakless.exe` helper indicates that Windows
+  blocked the executable as malware or potentially unwanted software. It does not establish
+  whether the detection was correct; the [upstream report](https://github.com/xpzouying/xiaohongshu-mcp/issues/879)
+  does not confirm a false positive.
+- 应用连接 explains this known launch failure and points the owner to Protection History in
+  Windows Security and the upstream issue. It does not recommend changing security settings.
+  Other failures still show the server's error and details.
