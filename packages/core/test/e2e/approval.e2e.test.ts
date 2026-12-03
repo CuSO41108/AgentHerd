@@ -506,8 +506,14 @@ describe("E2E-TASK-PUBLISH (ADR 0111)", () => {
     const { channel, herd, store } = await setup(
       ONE_PERMISSION("cancelled", "git push origin task"),
     );
-    const { promise: entered, resolve: markEntered } = Promise.withResolvers<void>();
-    const { promise: paused, resolve: release } = Promise.withResolvers<void>();
+    let markEntered = () => {};
+    const entered = new Promise<void>((resolve) => {
+      markEntered = resolve;
+    });
+    let release = () => {};
+    const paused = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const target = vi
       .spyOn(Workspaces.prototype, "publishTarget")
       .mockImplementationOnce(async () => {
